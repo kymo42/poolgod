@@ -2264,5 +2264,45 @@ function initPersistedData() {
   }
 }
 
+// ─── Welcome / About PoolGod Pop-up ──────────────────────────────────────────
+const welcomeModal    = document.getElementById('welcome-modal');
+const btnAbout        = document.getElementById('btn-about');
+const btnWelcomeClose = document.getElementById('btn-welcome-close');
+const btnWelcomeOk    = document.getElementById('btn-welcome-ok');
+const btnWelcomeDemo  = document.getElementById('btn-welcome-demo');
+
+function openWelcomeModal() {
+  if (welcomeModal) welcomeModal.hidden = false;
+}
+function closeWelcomeModal() {
+  if (welcomeModal) welcomeModal.hidden = true;
+  try { localStorage.setItem('poolgod-welcome-seen', '1'); } catch (_) {}
+}
+
+if (btnAbout)        btnAbout.addEventListener('click', openWelcomeModal);
+if (btnWelcomeClose) btnWelcomeClose.addEventListener('click', closeWelcomeModal);
+if (btnWelcomeOk)    btnWelcomeOk.addEventListener('click', closeWelcomeModal);
+if (btnWelcomeDemo) {
+  btnWelcomeDemo.addEventListener('click', () => {
+    closeWelcomeModal();
+    if (btnFire) btnFire.click();
+  });
+}
+if (welcomeModal) {
+  welcomeModal.addEventListener('click', (e) => {
+    if (e.target === welcomeModal) closeWelcomeModal();
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && welcomeModal && !welcomeModal.hidden) {
+    closeWelcomeModal();
+  }
+});
+
 // ─── Init ───
 initPersistedData();
+try {
+  if (!localStorage.getItem('poolgod-welcome-seen')) {
+    openWelcomeModal();
+  }
+} catch (_) {}

@@ -1349,4 +1349,92 @@ body { overflow: hidden; }
   border-bottom: none;
 }
 
+/* ─── Welcome / About PoolGod Pop-up ─── */
+.welcome-dialog {
+  max-width: 560px;
+}
+.welcome-body {
+  gap: 14px;
+}
+.welcome-lead {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--fg);
+}
+.welcome-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.welcome-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+}
+.wc-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.wc-icon .material-symbols-outlined { font-size: 18px; }
+.wc-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg-strong);
+  margin-bottom: 3px;
+}
+.wc-desc {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+.wc-desc code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--accent-ink);
+}
+.welcome-repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background .15s, border-color .15s;
+}
+.welcome-repo-link:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.welcome-foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+}
+
+
 
