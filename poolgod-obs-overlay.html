@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1920">
+<title>PoolGod OBS Overlay</title>
+<style>
+/* ─── Reset ───────────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* ─── Canvas ──────────────────────────────────────────────────────────────── */
+body {
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: transparent;
+  font-family: -apple-system, 'Segoe UI', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  pointer-events: none;
+}
+body.setup-open { pointer-events: all; background: rgba(0,0,0,0.88); }
+
+.mono {
+  font-family: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── CSS theme tokens (overridden by theme picker) ──────────────────────── */
+:root {
+  --accent:       #38bdf8;
+  --accent-rgb:   56, 189, 248;
+  --surface-rgb:  9, 13, 22;
+  --fg:           #f8fafc;
+  --ga: #10b981;
+  --gb: #38bdf8;
+  --gc: #f59e0b;
+  --gd: #fb923c;
+  --gf: #f43f5e;
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   SETUP / SETTINGS PANEL
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+#setup {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+#setup.hidden { display: none; }
+
+.setup-card {
+  width: 540px;
+  background: rgba(10, 14, 24, 0.98);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 20px;
+  padding: 40px;
+  box-shadow: 0 32px 96px rgba(0,0,0,0.8);
+}
+
+.setup-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+.setup-brand svg { color: var(--accent); flex-shrink: 0; }
+.setup-brand-name {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #fff;
+}
+.setup-brand-tag {
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  color: rgba(255,255,255,0.4);
+  padding: 2px 8px;
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.setup-title { font-size: 18px; font-weight: 700; color: #fff; margin-bottom: 6px; }
+.setup-sub   { font-size: 13px; color: rgba(255,255,255,0.45); margin-bottom: 28px; line-height: 1.5; }
+
+.setup-field { margin-bottom: 22px; }
+.setup-lbl {
+  display: block;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  color: rgba(255,255,255,0.4);
+  margin-bottom: 8px;
+}
+.setup-input {
+  width: 100%;
+  padding: 11px 14px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 8px;
+  color: #fff;
+  font-size: 14px;
+  font-family: ui-monospace, monospace;
+  outline: none;
+  transition: border-color .15s;
+}
+.setup-input:focus { border-color: var(--accent); }
+.setup-input::placeholder { color: rgba(255,255,255,0.25); }
+
+/* Layout picker */
+.layout-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.lp-opt {
+  padding: 10px 8px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 8px;
+  color: rgba(255,255,255,0.55);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: all .15s;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.lp-opt:hover { background: rgba(255,255,255,0.09); color: #fff; }
+.lp-opt.is-active {
+  background: rgba(var(--accent-rgb), 0.18);
+  border-color: var(--accent);
+  color: #fff;
+}
+.lp-thumb {
+  width: 100%;
+  height: 38px;
+  background: rgba(255,255,255,0.04);
+  border-radius: 4px;
+  position: relative;
+  overflow: hidden;
+}
+/* HUD thumb */
+.lp-opt[data-layout="hud"] .lp-thumb::after {
+  content: '';
+  position: absolute;
+  top: 5px; right: 5px;
+  width: 26px; height: 28px;
+  background: var(--accent);
+  opacity: 0.45;
+  border-radius: 3px;
+}
+/* Lower third thumb */
+.lp-opt[data-layout="lowerthird"] .lp-thumb::after {
+  content: '';
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  height: 9px;
+  background: var(--accent);
+  opacity: 0.45;
+}
+/* Widgets thumb */
+.lp-opt[data-layout="widgets"] .lp-thumb::after {
+  content: '';
+  position: absolute;
+  top: 5px; left: 5px;
+  width: 14px; height: 11px;
+  background: var(--accent);
+  opacity: 0.4;
+  border-radius: 2px;
+  box-shadow: 20px 0 0 rgba(var(--accent-rgb),.4),
+              0 16px 0 rgba(var(--accent-rgb),.4),
+              20px 16px 0 rgba(var(--accent-rgb),.35);
+}
+
+/* Theme picker */
+.theme-row { display: flex; gap: 8px; align-items: center; }
+.tp-swatch {
+  width: 34px; height: 34px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: all .15s;
+  flex-shrink: 0;
+  position: relative;
+}
+.tp-swatch:hover { transform: scale(1.12); }
+.tp-swatch.is-active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px rgba(255,255,255,0.25);
+}
+.tp-label {
+  font-size: 11px;
+  color: rgba(255,255,255,0.4);
+  font-family: ui-monospace, monospace;
+  min-width: 80px;
+}
+
+/* Auto-hide slider */
+.slider-row { display: flex; align-items: center; gap: 12px; }
+.setup-slider { flex: 1; accent-color: var(--accent); }
+.slider-val { font-size: 12px; font-family: ui-monospace, monospace; color: rgba(255,255,255,0.5); min-width: 28px; }
+
+/* Launch button */
+.btn-launch {
+  width: 100%;
+  padding: 14px;
+  background: var(--accent);
+  border: none;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  letter-spacing: 0.01em;
+  transition: filter .15s;
+  margin-top: 28px;
+}
+.btn-launch:hover { filter: brightness(1.1); }
+
+/* Connection status */
+.conn-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 12px;
+  color: rgba(255,255,255,0.4);
+  justify-content: center;
+}
+.conn-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.2);
+  flex-shrink: 0;
+}
+.conn-dot.connecting { background: #eab308; animation: blink 1s steps(1) infinite; }
+.conn-dot.live       { background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.2); }
+.conn-dot.error      { background: #ef4444; }
+@keyframes blink { 50% { opacity: 0.3; } }
+
+/* ─── Gear button (always-on corner, visible on hover in OBS Interact) ─────── */
+#gear {
+  position: absolute;
+  bottom: 20px; right: 20px;
+  width: 34px; height: 34px;
+  background: rgba(var(--surface-rgb), 0.75);
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  color: rgba(255,255,255,0.35);
+  font-size: 18px;
+  z-index: 50;
+  pointer-events: all;
+  opacity: 0;
+  transition: opacity .3s, color .15s;
+  line-height: 1;
+}
+body:hover #gear { opacity: 1; }
+#gear:hover { color: #fff; }
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   SHARED OVERLAY COMPONENTS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.layout { display: none !important; }
+.layout.is-active { display: block !important; }
+#layout-hud.is-active, #layout-lt.is-active { display: flex !important; }
+
+/* Glassmorphic panel */
+.panel {
+  background: linear-gradient(165deg, rgba(var(--surface-rgb), 0.94), rgba(var(--surface-rgb), 0.86));
+  border: 1px solid rgba(255,255,255,0.11);
+  border-top: 2px solid var(--accent);
+  border-radius: 14px;
+  backdrop-filter: blur(18px);
+  box-shadow: 0 14px 40px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.06);
+}
+
+/* Grade colours */
+.gc-a { color: var(--ga) !important; text-shadow: 0 0 20px var(--ga); }
+.gc-b { color: var(--gb) !important; }
+.gc-c { color: var(--gc) !important; }
+.gc-d { color: var(--gd) !important; }
+.gc-f { color: var(--gf) !important; }
+
+/* Player badge */
+.p-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  background: rgba(var(--accent-rgb), 0.15);
+  border: 1px solid rgba(var(--accent-rgb), 0.4);
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+  animation: badgeIn .3s ease;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@keyframes badgeIn {
+  from { opacity:0; transform:scale(.85); }
+  to   { opacity:1; transform:scale(1); }
+}
+
+/* Metric bar */
+.m-track {
+  flex: 1;
+  height: 4px;
+  background: rgba(255,255,255,0.08);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.m-fill {
+  height: 100%;
+  border-radius: 2px;
+  transition: width .55s cubic-bezier(.34,1.56,.64,1);
+}
+
+/* Idle dim */
+.idling {
+  opacity: 0.26 !important;
+  transition: opacity 2s ease !important;
+}
+
+/* Shot flash ring */
+@keyframes shotRing {
+  0%   { box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px rgba(var(--accent-rgb),.3); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.shot-ring { animation: shotRing .9s ease-out; }
+
+/* Slide-in animations */
+@keyframes slideFromRight {
+  from { opacity:0; transform:translateX(20px); }
+  to   { opacity:1; transform:translateX(0); }
+}
+@keyframes slideFromBottom {
+  from { opacity:0; transform:translateY(14px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   HUD — compact top-right card
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+#layout-hud {
+  position: absolute;
+  top: 40px; right: 40px;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: slideFromRight .5s ease;
+}
+#layout-hud.idling { opacity: 0.26; transition: opacity 2s ease; }
+
+/* Header strip */
+.hud-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+}
+.hud-logo {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.hud-player   { flex: 1; min-width: 0; }
+.hud-shotnum  { font-size: 10px; font-weight: 700; color: rgba(255,255,255,0.35); flex-shrink: 0; }
+
+/* Main card */
+.hud-card { padding: 16px; }
+
+/* Grade row */
+.hud-grade-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+}
+/* Radial grade ring in HUD */
+.hud-ring-wrap {
+  position: relative;
+  width: 78px; height: 78px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.hud-ring-svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.hud-ring-track { fill: none; stroke: rgba(255,255,255,0.09); stroke-width: 5.5; }
+.hud-ring-arc {
+  fill: none; stroke: var(--accent); stroke-width: 5.5; stroke-linecap: round;
+  transition: stroke-dashoffset .5s cubic-bezier(.22,1,.36,1), stroke .3s ease;
+}
+.hud-grade {
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1;
+  transition: color .35s, text-shadow .35s;
+}
+.hud-chips { display: flex; gap: 6px; margin-top: 4px; }
+.hud-chip {
+  font-size: 10px; font-weight: 600;
+  color: rgba(255,255,255,0.82);
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.09);
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+.hud-grade-info { display: flex; flex-direction: column; gap: 2px; }
+.hud-grade-kicker {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-weight: 700;
+  color: rgba(255,255,255,0.35);
+}
+.hud-score-wrap {
+  font-size: 28px;
+  font-weight: 800;
+  color: #fff;
+}
+.hud-score-denom { font-size: 15px; color: rgba(255,255,255,0.3); font-weight: 500; }
+
+/* Metrics */
+.hud-metrics { display: flex; flex-direction: column; gap: 7px; }
+.hud-row { display: flex; align-items: center; gap: 8px; }
+.hud-row-label {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: rgba(255,255,255,0.38);
+  width: 66px;
+  flex-shrink: 0;
+}
+.hud-row-val {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255,255,255,0.8);
+  width: 28px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* Speed */
+.hud-speed {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+}
+.hud-speed-val {
+  font-size: 36px;
+  font-weight: 900;
+  color: var(--accent);
+}
+.hud-speed-unit { font-size: 13px; color: rgba(255,255,255,0.35); font-weight: 600; }
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   LOWER THIRD — floating broadcast ticker banner
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+#layout-lt {
+  position: absolute;
+  bottom: 28px; left: 44px;
+  height: 98px;
+  display: flex;
+  align-items: center;
+  padding: 0 36px 0 28px;
+  gap: 24px;
+  background: linear-gradient(105deg,
+    rgba(var(--surface-rgb), 0.96) 0%,
+    rgba(var(--surface-rgb), 0.91) 100%
+  );
+  border: 1px solid rgba(255,255,255,0.11);
+  border-left: 5px solid var(--accent);
+  border-radius: 14px;
+  backdrop-filter: blur(18px);
+  box-shadow: 0 14px 44px rgba(0,0,0,0.62), inset 0 1px 0 rgba(255,255,255,0.06);
+  animation: slideFromBottom .4s cubic-bezier(.22,1,.36,1);
+}
+#layout-lt.idling { opacity: 0.26; transition: opacity 2s ease; }
+
+.lt-brand { flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; }
+.lt-logo {
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: var(--accent);
+}
+.lt-tag {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: rgba(255,255,255,0.35);
+  font-weight: 700;
+}
+
+.lt-sep { width: 1px; height: 58px; background: rgba(255,255,255,0.08); flex-shrink: 0; }
+
+.lt-stat { display: flex; flex-direction: column; gap: 3px; flex-shrink: 0; }
+.lt-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: rgba(255,255,255,0.38);
+  font-weight: 700;
+}
+.lt-val {
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1;
+  color: #fff;
+  transition: color .4s;
+}
+.lt-unit { font-size: 11px; color: rgba(255,255,255,0.35); font-weight: 600; }
+
+.lt-bar-group { display: flex; flex-direction: column; gap: 5px; width: 185px; flex-shrink: 0; }
+.lt-bar {
+  height: 6px;
+  background: rgba(255,255,255,0.09);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.lt-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width .65s cubic-bezier(.34,1.56,.64,1);
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   WIDGETS — floating metric tiles
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+#layout-widgets { position: absolute; inset: 0; }
+
+.w-tile {
+  position: absolute;
+  padding: 14px 18px;
+  min-width: 130px;
+  animation: slideFromRight .4s ease;
+}
+.w-tile-label {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: rgba(255,255,255,0.38);
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.w-tile-val {
+  font-size: 40px;
+  font-weight: 900;
+  line-height: 1;
+  color: #fff;
+  transition: color .4s;
+}
+.w-tile-val.grade-tile { font-size: 56px; }
+.w-tile-unit { font-size: 15px; color: rgba(255,255,255,0.38); font-weight: 600; margin-left: 2px; }
+.w-tile.idling { opacity: 0.26; transition: opacity 2s ease; }
+</style>
+</head>
+<body>
+
+<!-- ── Setup / settings panel ──────────────────────────────────────────────── -->
+<div id="setup">
+  <div class="setup-card">
+
+    <div class="setup-brand">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="var(--accent)" stroke-width="1.5">
+        <circle cx="12" cy="12" r="9"/>
+        <circle cx="12" cy="12" r="3.5" fill="var(--accent)" stroke="none"/>
+      </svg>
+      <span class="setup-brand-name">PoolGod</span>
+      <span class="setup-brand-tag">OBS Plugin</span>
+    </div>
+
+    <div class="setup-title">Connect to venue relay</div>
+    <div class="setup-sub">Enter the PoolGod relay address running at the scorer's table. Ask the operator for the IP if you're on the broadcast network.</div>
+
+    <div class="setup-field">
+      <label class="setup-lbl" for="inp-url">Relay WebSocket URL</label>
+      <input id="inp-url" class="setup-input mono" type="text"
+             value="ws://localhost:8182"
+             placeholder="ws://192.168.1.100:8182"
+             spellcheck="false" autocomplete="off">
+    </div>
+
+    <div class="setup-field">
+      <label class="setup-lbl">Layout</label>
+      <div class="layout-grid">
+        <button class="lp-opt is-active" data-layout="hud">
+          <div class="lp-thumb"></div>HUD
+        </button>
+        <button class="lp-opt" data-layout="lowerthird">
+          <div class="lp-thumb"></div>Lower Third
+        </button>
+        <button class="lp-opt" data-layout="widgets">
+          <div class="lp-thumb"></div>Widgets
+        </button>
+      </div>
+    </div>
+
+    <div class="setup-field">
+      <label class="setup-lbl">Theme</label>
+      <div class="theme-row">
+        <button class="tp-swatch is-active" data-theme="poolgod"    style="background:#3b6cf5" title="PoolGod Studio"></button>
+        <button class="tp-swatch"           data-theme="snooker" style="background:#16a34a" title="Snooker green"></button>
+        <button class="tp-swatch"           data-theme="ch9"     style="background:#e02a2a" title="Channel 9"></button>
+        <button class="tp-swatch"           data-theme="esports" style="background:#9333ea" title="Esports"></button>
+        <button class="tp-swatch"           data-theme="warmth"  style="background:#f59e0b" title="Warm amber"></button>
+        <button class="tp-swatch"           data-theme="mono"    style="background:#e5e5e5" title="Mono"></button>
+        <span class="tp-label" id="tp-label">PoolGod Studio</span>
+      </div>
+    </div>
+
+    <div class="setup-field">
+      <label class="setup-lbl">Auto-hide after shot — <span id="hide-disp">8</span>s</label>
+      <div class="slider-row">
+        <input id="inp-hide" class="setup-slider" type="range" min="3" max="30" value="8">
+        <span class="slider-val mono" id="hide-disp2">8s</span>
+      </div>
+    </div>
+
+    <button class="btn-launch" id="btn-launch">Launch Overlay</button>
+
+    <div class="conn-status">
+      <div class="conn-dot" id="conn-dot"></div>
+      <span id="conn-text">Enter relay address and click Launch</span>
+    </div>
+
+  </div>
+</div>
+
+<!-- ── Gear icon (visible on hover in OBS Interact mode) ─────────────────── -->
+<button id="gear" title="Settings (use OBS Interact mode to click)" onclick="openSetup()">⚙</button>
+
+<!-- ━━━ HUD LAYOUT ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -->
+<div id="layout-hud" class="layout">
+
+  <div class="panel hud-bar">
+    <span class="hud-logo mono">PoolGod</span>
+    <span class="hud-player" id="hud-player"></span>
+    <span class="hud-shotnum mono" id="hud-shotnum">SHOT #0</span>
+  </div>
+
+  <div class="panel hud-card" id="hud-card">
+    <div class="hud-grade-row">
+      <div class="hud-ring-wrap">
+        <svg class="hud-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
+          <circle class="hud-ring-track" cx="44" cy="44" r="38" />
+          <circle class="hud-ring-arc" id="hud-ring-arc" cx="44" cy="44" r="38" stroke-dasharray="238.76" stroke-dashoffset="238.76" />
+        </svg>
+        <div class="hud-grade mono" id="hud-grade">—</div>
+      </div>
+      <div class="hud-grade-info">
+        <div class="hud-grade-kicker">Shot quality</div>
+        <div class="hud-score-wrap mono">
+          <span id="hud-score">—</span><span class="hud-score-denom">/100</span>
+        </div>
+        <div class="hud-chips mono">
+          <span class="hud-chip" id="hud-rhythm">Rhythm —</span>
+          <span class="hud-chip" id="hud-hold">Hold —ms</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-metrics">
+      <div class="hud-row">
+        <span class="hud-row-label">Straight</span>
+        <div class="m-track"><div class="m-fill" id="hf-str" style="width:0%;background:var(--accent)"></div></div>
+        <span class="hud-row-val mono" id="hv-str">—</span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-row-label">Spin ctrl</span>
+        <div class="m-track"><div class="m-fill" id="hf-spin" style="width:0%;background:#eab308"></div></div>
+        <span class="hud-row-val mono" id="hv-spin">—</span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-row-label">Follow</span>
+        <div class="m-track"><div class="m-fill" id="hf-fol" style="width:0%;background:#64d8cb"></div></div>
+        <span class="hud-row-val mono" id="hv-fol">—</span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-row-label">Cue level</span>
+        <div class="m-track"><div class="m-fill" id="hf-lvl" style="width:0%;background:#e040fb"></div></div>
+        <span class="hud-row-val mono" id="hv-lvl">—</span>
+      </div>
+    </div>
+
+    <div class="hud-speed">
+      <span class="hud-speed-val mono" id="hud-speed">—</span>
+      <span class="hud-speed-unit">km/h</span>
+    </div>
+  </div>
+
+</div>
+
+<!-- ━━━ LOWER THIRD LAYOUT ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -->
+<div id="layout-lt" class="layout">
+
+  <div class="lt-brand">
+    <div class="lt-logo mono">PoolGod</div>
+    <div class="lt-tag">Shot Analysis</div>
+  </div>
+
+  <div id="lt-player-wrap" style="flex-shrink:0"></div>
+
+  <div class="lt-sep"></div>
+
+  <div class="lt-stat">
+    <div class="lt-label">Grade</div>
+    <div class="lt-val mono" id="lt-grade">—</div>
+  </div>
+
+  <div class="lt-sep"></div>
+
+  <div class="lt-bar-group">
+    <div class="lt-label">Straightness</div>
+    <div class="lt-bar"><div class="lt-bar-fill" id="ltf-str" style="width:0%"></div></div>
+    <div class="lt-unit mono" id="ltv-str">—</div>
+  </div>
+
+  <div class="lt-sep"></div>
+
+  <div class="lt-stat">
+    <div class="lt-label">Speed</div>
+    <div class="lt-val" style="display:flex;align-items:baseline;gap:5px">
+      <span class="mono" id="lt-speed">—</span>
+      <span class="lt-unit">km/h</span>
+    </div>
+  </div>
+
+  <div class="lt-sep"></div>
+
+  <div class="lt-stat">
+    <div class="lt-label">Shots</div>
+    <div class="lt-val mono" id="lt-shots">0</div>
+  </div>
+
+</div>
+
+<!-- ━━━ WIDGETS LAYOUT ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -->
+<div id="layout-widgets" class="layout">
+  <!-- Populated by JS on each shot -->
+</div>
+
+<script>
+// ─── THEME PRESETS ────────────────────────────────────────────────────────────
+const THEMES = {
+  poolgod:    { name: 'PoolGod Studio',   accent: '#38bdf8', ar: '56,189,248',  sr: '9,13,22'   },
+  snooker: { name: 'Snooker green', accent: '#10b981', ar: '16,185,129',  sr: '6,35,24'   },
+  ch9:     { name: 'Channel 9',     accent: '#e02a2a', ar: '224,42,42',   sr: '26,31,46'  },
+  esports: { name: 'Esports',       accent: '#9333ea', ar: '147,51,234',  sr: '10,10,20'  },
+  warmth:  { name: 'Warm amber',    accent: '#f59e0b', ar: '245,158,11',  sr: '28,25,23'  },
+  mono:    { name: 'Mono',          accent: '#e5e5e5', ar: '229,229,229', sr: '10,10,10'  },
+};
+
+// ─── SETTINGS ─────────────────────────────────────────────────────────────────
+// NOTE ON DUPLICATION — this page deliberately keeps its own relay resolver and
+// latency tracker instead of importing relay-url.js / latency.js.
+//
+// It is NOT an oversight. The Commentator Plugin ("Download OBS plugin package"
+// in commentator.js) fetches THIS file on its own and bundles it as a single
+// standalone .html, which users then load in OBS via file:///…/poolgod-obs-overlay.html.
+// ES module imports are blocked over file:// (the browser treats them as a CORS
+// request that is not HTTP), so turning this into a module would break that
+// package for everyone. Relay parity with the dashboard is preserved by hand —
+// keep the logic below in step with relay-url.js when you change it. The shared
+// module is the tested copy (tests/latency.test.js).
+//
+// Relay resolution order (must match relay-url.js):
+//   1. ?relay=<url>   explicit override (LAN, e.g. ws://192.168.1.100:8182)
+//   2. ?relay=local   force the same-machine relay
+//   3. localhost / LAN host -> local relay on :8182 (skips the cloud hop)
+//   4. HTTPS host -> wss://<host>/relay (Cloudflare Durable Object)
+const LOCAL_RELAY = 'ws://localhost:8182';
+const _q = new URLSearchParams(location.search);
+
+function relayOverrideFromQuery() {
+  const o = _q.get('relay');
+  if (!o) return null;
+  return o === 'local' ? LOCAL_RELAY : o;
+}
+
+const DEFAULT_RELAY_URL = (() => {
+  const override = _q.get('relay');
+  if (override && override !== 'local') return override;
+  if (override === 'local') return LOCAL_RELAY;
+  const h = location.hostname;
+  const isLocal = h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1' ||
+    h.endsWith('.localhost') || /^10\./.test(h) || /^192\.168\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h);
+  if (isLocal) return LOCAL_RELAY;
+  return `wss://${location.host}/relay?room=${encodeURIComponent(_q.get('room') || 'default')}`;
+})();
+
+// An explicit ?relay= still wins; otherwise a previously chosen relay (saved in
+// localStorage) is kept, and failing that we use the resolved default above.
+const DEFAULTS = {
+  relayUrl: relayOverrideFromQuery() || DEFAULT_RELAY_URL,
+  layout: 'hud', theme: 'poolgod', hideAfter: 8, launched: false,
+};
+let S = { ...DEFAULTS };
+try { Object.assign(S, JSON.parse(localStorage.getItem('poolgod-obs') || '{}')); } catch (_) {}
+
+function save() { localStorage.setItem('poolgod-obs', JSON.stringify(S)); }
+
+// ─── LATENCY MEASUREMENT ──────────────────────────────────────────────────────
+// Inline copy of LatencyTracker from latency.js — see the note in SETTINGS above
+// for why this page cannot import it. Keep the maths in sync with latency.js;
+// that module is the copy covered by tests/latency.test.js.
+//
+// The dashboard stamps relay messages with `t0` (Date.now() epoch ms). We
+// calibrate from the minimum observed skew: each topic is emitted in order, so
+// the smallest skew we ever see is the closest a message has come to zero real
+// transit time, and is the best available estimate of the fixed clock offset.
+function latencyOn() { return S.latency !== false; }
+
+const LAT = {
+  stages: new Map(),
+  offsets: new Map(),
+  record(stage, ms) {
+    if (!latencyOn() || !Number.isFinite(ms) || ms < 0) return;
+    let s = this.stages.get(stage);
+    if (!s) { s = { count: 0, last: 0, min: Infinity, max: -Infinity, total: 0 }; this.stages.set(stage, s); }
+    if (s.count >= 500) return;
+    s.count++; s.last = ms; s.total += ms;
+    if (ms < s.min) s.min = ms;
+    if (ms > s.max) s.max = ms;
+  },
+  // Returns the baseline clock skew (localNow - remoteTime). Transit is then
+  // `skew - baseline`: a very fast message reads ~0, and the first few samples
+  // are the least reliable.
+  offsetFor(topic, remoteTime) {
+    let st = this.offsets.get(topic);
+    const skew = Date.now() - remoteTime;
+    if (!st) { st = { offset: skew, samples: 0 }; this.offsets.set(topic, st); }
+    if (st.samples < 500) { st.samples++; if (skew < st.offset) st.offset = skew; }
+    return st.offset;
+  },
+  summary() {
+    const r = n => Math.round(n * 10) / 10;
+    const rows = [];
+    for (const [stage, s] of this.stages) {
+      if (!s.count) continue;
+      rows.push({ stage, count: s.count, last: r(s.last), mean: r(s.total / s.count), min: r(s.min), max: r(s.max) });
+    }
+    return rows.sort((a, b) => b.mean - a.mean);
+  },
+  reset() { this.stages.clear(); this.offsets.clear(); },
+  report(label = 'overlay') {
+    const rows = this.summary();
+    if (!rows.length) { console.log(`[PoolGod ${label}] no measurements yet`); return rows; }
+    console.log(`[PoolGod ${label}] stage timings (ms)`);
+    for (const r of rows) {
+      console.log(
+        `  ${r.stage.padEnd(30)} n=${String(r.count).padStart(4)}` +
+        `  last=${String(r.last).padStart(7)}  mean=${String(r.mean).padStart(7)}` +
+        `  min=${String(r.min).padStart(7)}  max=${String(r.max).padStart(7)}`
+      );
+    }
+    return rows;
+  },
+};
+
+/**
+ * Track how much older each message is than the fastest one seen.
+ *
+ * This is a JITTER measurement, not an absolute latency. Dashboard and overlay
+ * are different browsers (often different machines) whose clocks share no
+ * epoch, so `Date.now() - t0` mixes the unknown clock offset with real
+ * transit. Subtracting the smallest skew removes the offset but also removes
+ * the baseline transit, so on a same-machine setup everything legitimately
+ * reads ~0. Absolute one-way latency is measured the other way round: the
+ * dashboard RTTs a ping through here (see the 'ping' handler below), which
+ * uses one clock for both ends and needs no sync.
+ */
+function recordArrival(msg) {
+  if (!latencyOn()) return null;
+  const now = Date.now();
+  const baseline = LAT.offsetFor(msg.type, msg.t0, now);
+  const spread = (now - msg.t0) - baseline;
+  LAT.record(`age vs fastest '${msg.type}' (jitter)`, spread);
+  return spread;
+}
+
+// Expose for manual use in OBS: right-click source → Interact → Console,
+// then run poolgodReport() after a few shots.
+window.poolgodReport  = (label) => LAT.report(label);
+window.poolgodLatency = LAT;
+
+// Periodic one-line breakdown while the overlay runs, so you can read the
+// numbers off the OBS log without interacting with the browser source.
+setInterval(() => {
+  const rows = LAT.summary();
+  if (!rows.length) return;
+  console.log('[PoolGod overlay latency] ' +
+    rows.map(r => `${r.stage.split(' (')[0]} mean=${r.mean}ms max=${r.max}ms`).join(' | '));
+}, 10000);
+
+// ─── THEME ────────────────────────────────────────────────────────────────────
+function applyTheme(id) {
+  const t = THEMES[id] || THEMES.poolgod;
+  const r = document.documentElement.style;
+  r.setProperty('--accent',      t.accent);
+  r.setProperty('--accent-rgb',  t.ar);
+  r.setProperty('--surface-rgb', t.sr);
+  document.querySelectorAll('.tp-swatch').forEach(b => b.classList.toggle('is-active', b.dataset.theme === id));
+  const lbl = document.getElementById('tp-label');
+  if (lbl) lbl.textContent = t.name;
+}
+
+// ─── GRADE CLASS ──────────────────────────────────────────────────────────────
+function gc(grade) {
+  if (!grade) return '';
+  if (grade.startsWith('A')) return 'gc-a';
+  if (grade.startsWith('B')) return 'gc-b';
+  if (grade.startsWith('C')) return 'gc-c';
+  if (grade === 'D')          return 'gc-d';
+  return 'gc-f';
+}
+
+// ─── LAYOUT ───────────────────────────────────────────────────────────────────
+function switchLayout(id) {
+  const norm = id === 'lowerthird' ? 'lt' : id;
+  S.layout = norm;
+  document.querySelectorAll('.layout').forEach(el => el.classList.toggle('is-active', el.id === 'layout-' + norm));
+  document.querySelectorAll('.lp-opt').forEach(b => b.classList.toggle('is-active', b.dataset.layout === id || (norm === 'lt' && b.dataset.layout === 'lowerthird')));
+}
+
+// ─── AUTO-DIM ─────────────────────────────────────────────────────────────────
+let dimTimer = null;
+function resetDim() {
+  clearTimeout(dimTimer);
+  document.querySelectorAll('.idling').forEach(el => el.classList.remove('idling'));
+  dimTimer = setTimeout(() => {
+    document.getElementById('layout-' + S.layout)?.classList.add('idling');
+    document.querySelectorAll('.w-tile').forEach(el => el.classList.add('idling'));
+  }, (S.hideAfter || 8) * 1000);
+}
+
+// ─── SHOT UPDATE ──────────────────────────────────────────────────────────────
+let shotCount = 0;
+let shotFlashTimer = null;
+
+function onShot(data, playerName) {
+  shotCount++;
+  resetDim();
+
+  const cls   = gc(data.grade);
+  const pName = (playerName || '').trim();
+  const level = data.levelScore ?? Math.max(0, Math.round(100 - Math.abs(data.impactRoll ?? 0) * 4));
+  const badge  = pName ? `<span class="p-badge">${pName}</span>` : '';
+
+  // ── HUD ─────────────────────────────────────────────────────────────────────
+  const hudGrade = document.getElementById('hud-grade');
+  hudGrade.textContent = data.grade ?? '—';
+  hudGrade.className   = 'hud-grade mono ' + cls;
+
+  document.getElementById('hud-score').textContent   = data.overall ?? '—';
+  document.getElementById('hud-shotnum').textContent = 'SHOT #' + shotCount;
+  document.getElementById('hud-player').innerHTML    = badge;
+  const rhythmEl = document.getElementById('hud-rhythm');
+  const holdEl   = document.getElementById('hud-hold');
+  if (rhythmEl) rhythmEl.textContent = data.rhythmRatio ? 'Rhythm ' + data.rhythmRatio : 'Rhythm —';
+  if (holdEl)   holdEl.textContent   = data.stayDownMs != null ? 'Hold ' + data.stayDownMs + 'ms' : 'Hold —ms';
+  const ringArc = document.getElementById('hud-ring-arc');
+  if (ringArc) {
+    const scorePct = Math.max(0, Math.min(100, Number(data.overall) || 0));
+    ringArc.style.strokeDashoffset = (238.76 * (1 - scorePct / 100)).toFixed(2);
+    const colMap = { 'gc-a': '#10b981', 'gc-b': '#38bdf8', 'gc-c': '#f59e0b', 'gc-d': '#fb923c', 'gc-f': '#f43f5e' };
+    ringArc.style.stroke = colMap[cls] || 'var(--accent)';
+  }
+  document.getElementById('hf-str').style.width      = (data.straightness ?? 0) + '%';
+  document.getElementById('hv-str').textContent      = data.straightness ?? '—';
+  document.getElementById('hf-spin').style.width     = (data.spinScore ?? 0) + '%';
+  document.getElementById('hv-spin').textContent     = data.spinScore ?? '—';
+  document.getElementById('hf-fol').style.width      = (data.followScore ?? 0) + '%';
+  document.getElementById('hv-fol').textContent      = data.followScore ?? '—';
+  document.getElementById('hf-lvl').style.width      = level + '%';
+  document.getElementById('hv-lvl').textContent      = level;
+  document.getElementById('hud-speed').textContent   = data.speedKmh ?? '—';
+
+  const hudCard = document.getElementById('hud-card');
+  if (hudCard.animate) {
+    hudCard.animate([
+      { boxShadow: '0 0 0 2px var(--accent), 0 0 28px rgba(var(--accent-rgb), 0.45)' },
+      { boxShadow: '0 14px 40px rgba(0,0,0,0.6)' }
+    ], { duration: 850, easing: 'ease-out' });
+  }
+
+  // ── LOWER THIRD ─────────────────────────────────────────────────────────────
+  const ltGrade = document.getElementById('lt-grade');
+  ltGrade.textContent = data.grade ?? '—';
+  ltGrade.className   = 'lt-val mono ' + cls;
+
+  document.getElementById('lt-player-wrap').innerHTML  = badge;
+  document.getElementById('ltf-str').style.width       = (data.straightness ?? 0) + '%';
+  document.getElementById('ltv-str').textContent       = (data.straightness ?? '—') + '%';
+  document.getElementById('lt-speed').textContent      = data.speedKmh ?? '—';
+  document.getElementById('lt-shots').textContent      = shotCount;
+
+  // ── WIDGETS ─────────────────────────────────────────────────────────────────
+  const stage = document.getElementById('layout-widgets');
+  stage.innerHTML = '';
+  const WIDGET_TILES = [
+    { label: 'Grade',       val: data.grade,        unit: '',      cls, pos: { top: '7%',  left: '4%'  }, big: true },
+    { label: 'Score',       val: data.overall,      unit: '/100',  pos: { top: '7%',  left: '22%' } },
+    { label: 'Cue speed',   val: data.speedKmh,     unit: 'km/h',  pos: { top: '7%',  left: '40%' } },
+    { label: 'Straightness',val: data.straightness, unit: '%',     pos: { top: '35%', left: '4%'  } },
+    { label: 'Smoothness',  val: data.followScore,  unit: '%',     pos: { top: '35%', left: '22%' } },
+    { label: 'Spin ctrl',   val: data.spinScore,    unit: '%',     pos: { top: '35%', left: '40%' } },
+    pName ? { label: 'Player', val: pName,          unit: '',      pos: { top: '83%', left: '4%'  } } : null,
+    { label: 'Shot',        val: '#' + shotCount,   unit: '',      pos: { top: '83%', left: pName ? '26%' : '4%' } },
+  ].filter(Boolean);
+
+  WIDGET_TILES.forEach(tile => {
+    const el = document.createElement('div');
+    el.className = 'w-tile panel';
+    el.style.top  = tile.pos.top;
+    el.style.left = tile.pos.left;
+    el.innerHTML = `
+      <div class="w-tile-label">${tile.label}</div>
+      <div class="w-tile-val mono ${tile.big ? 'grade-tile' : ''} ${tile.cls || ''}">
+        ${tile.val ?? '—'}<span class="w-tile-unit">${tile.unit}</span>
+      </div>`;
+    stage.appendChild(el);
+  });
+}
+
+// ─── WEBSOCKET + BROADCASTCHANNEL DUAL TRANSPORT ──────────────────────────────
+let ws = null;
+const _seenMsgIds = new Set();
+
+function handleOverlayMessage(msg, replyFn) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.msgId) {
+    if (_seenMsgIds.has(msg.msgId)) return;
+    _seenMsgIds.add(msg.msgId);
+    if (_seenMsgIds.size > 200) {
+      const first = _seenMsgIds.values().next().value;
+      _seenMsgIds.delete(first);
+    }
+  }
+
+  // Echo the dashboard's ping straight back so IT can measure a true
+  // round trip on its own clock. No clock sync needed in either direction.
+  if (msg.type === 'ping') {
+    if (replyFn) replyFn(JSON.stringify({ type: 'pong', t0: msg.t0 }));
+    return;
+  }
+
+  if (msg.type === 'shot') {
+    const t0 = performance.now();
+    onShot(msg.data, msg.playerName);
+    LAT.record('OBS paint (onShot)', performance.now() - t0);
+  } else if (msg.type === 'stayDown') {
+    const holdEl = document.getElementById('hud-hold');
+    if (holdEl && msg.stayDownMs != null) holdEl.textContent = 'Hold ' + msg.stayDownMs + 'ms';
+  } else if (msg.type === 'layoutConfig') {
+    if (msg.scene === 'lowerthird') switchLayout('lt');
+    else if (msg.scene === 'closeup') switchLayout('widgets');
+    else if (msg.scene) switchLayout('hud');
+    if (msg.hideAfter) S.hideAfter = msg.hideAfter;
+    if (msg.theme?.accent) {
+      const r = document.documentElement.style;
+      r.setProperty('--accent', msg.theme.accent);
+    }
+    save();
+  }
+
+  if (typeof msg.t0 === 'number') recordArrival(msg);
+}
+
+if (typeof BroadcastChannel !== 'undefined') {
+  try {
+    const bc = new BroadcastChannel('poolgod_relay');
+    bc.onmessage = (ev) => {
+      handleOverlayMessage(ev.data, (pongStr) => {
+        try { bc.postMessage(JSON.parse(pongStr)); } catch (_) {}
+      });
+    };
+  } catch (_) {}
+}
+
+function connect(url) {
+  if (ws) { try { ws.onclose = null; ws.close(); } catch (_) {} }
+  setConnStatus('connecting', 'Connecting to ' + url + '…');
+
+  try { ws = new WebSocket(url); } catch (e) {
+    setConnStatus('error', 'Invalid URL — check format: ws://ip:8182');
+    return;
+  }
+
+  ws.onopen    = () => { setConnStatus('live', 'Live · ' + url); };
+  ws.onmessage = ({ data: raw }) => {
+    try {
+      const msg = JSON.parse(raw);
+      handleOverlayMessage(msg, (pongStr) => {
+        if (ws.readyState === 1) ws.send(pongStr);
+      });
+    } catch (_) {}
+  };
+  ws.onclose = () => {
+    setConnStatus('error', 'Connection lost · retrying in 3 s…');
+    setTimeout(() => connect(S.relayUrl), 3000);
+  };
+  ws.onerror = () => ws.close();
+}
+
+function setConnStatus(state, text) {
+  const dot  = document.getElementById('conn-dot');
+  const span = document.getElementById('conn-text');
+  if (dot)  dot.className = 'conn-dot ' + state;
+  if (span) span.textContent = text;
+}
+
+// ─── SETUP PANEL CONTROLS ─────────────────────────────────────────────────────
+function openSetup() {
+  document.getElementById('setup').classList.remove('hidden');
+  document.body.classList.add('setup-open');
+  document.getElementById('inp-url').value = S.relayUrl;
+  document.getElementById('inp-hide').value = S.hideAfter;
+  document.getElementById('hide-disp').textContent  = S.hideAfter;
+  document.getElementById('hide-disp2').textContent = S.hideAfter + 's';
+  applyTheme(S.theme);
+  document.querySelectorAll('.lp-opt').forEach(b => b.classList.toggle('is-active', b.dataset.layout === S.layout));
+}
+
+function closeSetup() {
+  document.getElementById('setup').classList.add('hidden');
+  document.body.classList.remove('setup-open');
+}
+
+document.getElementById('btn-launch').addEventListener('click', () => {
+  const url = document.getElementById('inp-url').value.trim() || DEFAULTS.relayUrl;
+  S.relayUrl   = url;
+  S.launched   = true;
+  save();
+  switchLayout(S.layout);
+  closeSetup();
+  resetDim();
+  connect(S.relayUrl);
+});
+
+document.querySelectorAll('.lp-opt').forEach(b => {
+  b.addEventListener('click', () => {
+    S.layout = b.dataset.layout;
+    document.querySelectorAll('.lp-opt').forEach(x => x.classList.remove('is-active'));
+    b.classList.add('is-active');
+  });
+});
+
+document.querySelectorAll('.tp-swatch').forEach(b => {
+  b.addEventListener('click', () => {
+    S.theme = b.dataset.theme;
+    applyTheme(S.theme);
+  });
+});
+
+const hideSlider = document.getElementById('inp-hide');
+hideSlider.addEventListener('input', () => {
+  S.hideAfter = +hideSlider.value;
+  document.getElementById('hide-disp').textContent  = S.hideAfter;
+  document.getElementById('hide-disp2').textContent = S.hideAfter + 's';
+});
+
+// ─── URL PARAM OVERRIDES (for direct browser source URLs) ────────────────────
+const params = new URLSearchParams(location.search);
+if (params.get('layout')) S.layout = params.get('layout');
+if (params.get('theme'))  S.theme  = params.get('theme');
+if (params.get('relay'))  S.relayUrl = params.get('relay');
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+applyTheme(S.theme);
+
+if (S.launched) {
+  // Returning session — go straight to overlay
+  switchLayout(S.layout);
+  closeSetup();
+  resetDim();
+  connect(S.relayUrl);
+} else {
+  // First run — show setup
+  openSetup();
+}
+</script>
+</body>
+</html>

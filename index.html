@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PoolGod — Cue Telemetry Studio</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="apple-touch-icon.svg" />
+<link rel="manifest" href="site.webmanifest" />
+<meta name="theme-color" content="#080b10" />
+<!-- Fonts: preconnect + <link> rather than a CSS @import, which is
+     render-blocking. tokens.css carries a system fallback stack for offline venues. -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,300..500,0..1,-50..200&display=swap" />
+<link rel="stylesheet" href="tokens.css" />
+<link rel="stylesheet" href="trainer.css" />
+</head>
+<body data-screen-label="Trainer GUI">
+
+<header class="app-header">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>
+    </span>
+    <span class="brand-name">PoolGod</span>
+    <span class="brand-tag">Trainer</span>
+    <nav class="seg app-switcher" style="margin-left:8px" aria-label="App Switcher">
+      <a href="index.html" class="seg-i is-active" style="text-decoration:none">Trainer</a>
+      <a href="commentator.html" class="seg-i" style="text-decoration:none">Commentator</a>
+      <a href="overlay.html" target="_blank" class="seg-i" style="text-decoration:none" title="Open OBS Overlay in new tab">Overlay ↗</a>
+    </nav>
+  </div>
+
+  <nav class="player-tabs" id="player-tabs" role="tablist" aria-label="Players">
+    <button class="player-tab is-active" data-player="1" title="Click to switch · Double-click to rename">
+      <span class="dot"></span>
+      <span class="p-name">Player 1</span>
+      <span class="p-meta mono">P1</span>
+    </button>
+    <button class="player-tab" data-player="2" title="Click to switch · Double-click to rename">
+      <span class="dot"></span>
+      <span class="p-name">Player 2</span>
+      <span class="p-meta mono">P2</span>
+    </button>
+    <button class="player-tab is-add" id="btn-add-player" title="Add player slot (up to 4)">
+      <span class="material-symbols-outlined" style="font-size:18px">add</span>
+    </button>
+  </nav>
+
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button class="view-tab is-active" data-view="live">Live</button>
+    <button class="view-tab" data-view="trace">Trace</button>
+    <button class="view-tab" data-view="history">History</button>
+    <button class="view-tab" data-view="compare">Compare</button>
+    <button class="view-tab" data-view="progress">Progress</button>
+  </nav>
+
+  <div class="header-utils">
+    <div class="status-pill" id="conn-pill" title="Sensor, Battery & Relay One-Way Latency">
+      <span class="dot" id="conn-dot"></span>
+      <span id="conn-text">Disconnected</span>
+      <span class="sep">·</span>
+      <span class="mono" id="batt-pct">—%</span>
+      <span class="material-symbols-outlined" style="font-size:17px;color:var(--fg-muted)">battery_full_alt</span>
+      <span class="sep">·</span>
+      <span class="mono latency-chip" id="hdr-latency" title="Measured one-way relay latency">— ms</span>
+    </div>
+    <button class="btn btn-primary btn-sm" id="btn-conn">
+      <span class="material-symbols-outlined" style="font-size:16px">bluetooth</span>
+      <span class="btn-label">Connect</span>
+    </button>
+    <button class="icon-btn" id="btn-voice" title="Toggle hands-free voice coaching">
+      <span class="material-symbols-outlined" id="voice-icon">volume_off</span>
+    </button>
+    <button class="icon-btn" id="btn-theme" title="Toggle theme">
+      <span class="material-symbols-outlined" id="theme-icon">dark_mode</span>
+    </button>
+    <button class="icon-btn" id="btn-settings" title="Settings, Calibration & Latency">
+      <span class="material-symbols-outlined">settings</span>
+    </button>
+  </div>
+</header>
+
+<main class="app-main">
+
+  <!-- ═══════ LIVE VIEW ═══════ -->
+  <section class="view is-active" id="view-live">
+
+    <div class="live-grid">
+
+      <!-- LEFT COLUMN — Status + Grade hero + Metrics -->
+      <div class="col-main">
+
+        <div class="status-bar">
+          <div class="sb-left">
+            <span class="status-name">Live session</span>
+            <span class="sep">·</span>
+            <span class="mono"><span id="session-count">0</span> shots</span>
+            <span class="sep">·</span>
+            <span class="mono" id="session-timer">00:00:00</span>
+          </div>
+          <div class="sb-right">
+            <label class="select-wrap">
+              <span class="select-lbl">Focus</span>
+              <select id="focus-select">
+                <option value="balanced">Balanced</option>
+                <option value="straightness">Straightness</option>
+                <option value="smoothness">Smoothness</option>
+                <option value="follow">Follow-through</option>
+                <option value="speed">Speed</option>
+              </select>
+            </label>
+            <button class="btn btn-ghost btn-sm" id="btn-fire">
+              <span class="material-symbols-outlined" style="font-size:18px">bolt</span>
+              <span class="btn-label">Simulate shot</span>
+            </button>
+            <button class="btn btn-outline btn-sm" id="btn-clear"><span class="material-symbols-outlined" style="font-size:16px">delete_sweep</span><span class="btn-label">Clear session</span></button>
+          </div>
+        </div>
+
+        <div class="grade-hero" id="grade-hero">
+          <div class="grade-ring-wrap">
+            <svg class="grade-ring-svg" viewBox="0 0 112 112" aria-hidden="true">
+              <circle class="grade-ring-track" cx="56" cy="56" r="50" />
+              <circle class="grade-ring-arc" id="grade-ring-arc" cx="56" cy="56" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16" />
+            </svg>
+            <div class="grade-badge" id="grade-badge" data-grade="">—</div>
+          </div>
+          <div class="grade-info">
+            <div class="kicker-nav">
+              <button class="nav-arrow-btn" id="btn-prev-shot" title="Previous shot (older)">◀</button>
+              <span class="kicker" id="grade-kicker">Last shot · #0</span>
+              <button class="nav-arrow-btn" id="btn-next-shot" title="Next shot (newer)">▶</button>
+              <button class="chip is-live btn-live-nav" id="btn-live-shot" style="display:none;cursor:pointer" title="Jump to latest shot">LIVE</button>
+            </div>
+            <div class="grade-headline"><span class="num" id="grade-score">—</span><span class="grade-of">/100</span></div>
+            <div class="grade-sub" id="grade-sub">No shots yet — simulate or connect a sensor.</div>
+          </div>
+          <div class="grade-meta">
+            <div class="gm-row"><span class="gm-k">Cue speed</span><span class="gm-v num"><span id="gh-speed">—</span> m/s</span></div>
+            <div class="gm-row"><span class="gm-k">Pause</span><span class="gm-v num"><span id="gh-pause">—</span> ms</span></div>
+            <div class="gm-row"><span class="gm-k">Cue level</span><span class="gm-v num"><span id="gh-level">—</span></span></div>
+          </div>
+        </div>
+
+        <!-- Stroke Rhythm Chronometer -->
+        <div class="rhythm-banner" id="rhythm-banner">
+          <div class="rb-head">
+            <span class="adv-kicker">Stroke Rhythm & Phase Breakdown</span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="chip mono" id="rb-feathers" title="Detected pre-shot feathering strokes">Feathers: —</span>
+              <span class="rb-ratio mono" id="rb-ratio-val">Ratio: —:1</span>
+            </div>
+          </div>
+          <div class="rb-track">
+            <div class="rb-seg rb-back" id="rb-back" style="width: 50%" title="Backswing">
+              <span class="rb-lbl">Backswing</span>
+              <span class="rb-time mono" id="rb-back-time">— ms</span>
+            </div>
+            <div class="rb-seg rb-pause" id="rb-pause" style="width: 25%" title="Address Pause">
+              <span class="rb-lbl">Pause</span>
+              <span class="rb-time mono" id="rb-pause-time">— ms</span>
+            </div>
+            <div class="rb-seg rb-deliv" id="rb-deliv" style="width: 15%" title="Forward Delivery">
+              <span class="rb-lbl">Delivery</span>
+              <span class="rb-time mono" id="rb-deliv-time">— ms</span>
+            </div>
+            <div class="rb-impact-pip" title="Ball Impact">⚡</div>
+            <div class="rb-seg rb-follow" id="rb-follow" style="width: 10%" title="Follow-through">
+              <span class="rb-lbl">Follow</span>
+              <span class="rb-time mono" id="rb-follow-time">— ms</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="metrics-grid" id="metrics-grid">
+          <article class="metric-card" data-metric="speed">
+            <header class="mc-head">
+              <span class="mc-icon material-symbols-outlined">speed</span>
+              <span class="mc-name">Cue speed</span>
+              <span class="mc-help" data-metric-key="speed">?</span>
+            </header>
+            <div class="mc-value"><span class="num" data-val>—</span><span class="mc-unit">m/s</span></div>
+            <div class="mc-bar"><div class="mc-bar-fill" style="width:0%"></div></div>
+            <footer class="mc-foot">
+              <span class="mc-trend neutral">—</span>
+              <span class="mc-spark mono">0</span>
+            </footer>
+          </article>
+
+          <article class="metric-card" data-metric="straightness">
+            <header class="mc-head">
+              <span class="mc-icon material-symbols-outlined">straighten</span>
+              <span class="mc-name">Straightness</span>
+              <span class="mc-help" data-metric-key="straightness">?</span>
+            </header>
+            <div class="mc-value"><span class="num" data-val>—</span><span class="mc-unit">%</span></div>
+            <div class="mc-bar"><div class="mc-bar-fill" style="width:0%"></div></div>
+            <footer class="mc-foot">
+              <span class="mc-trend neutral">—</span>
+              <span class="mc-spark mono">0</span>
+            </footer>
+          </article>
+
+          <article class="metric-card" data-metric="smoothness">
+            <header class="mc-head">
+              <span class="mc-icon material-symbols-outlined">network_check</span>
+              <span class="mc-name">Smoothness</span>
+              <span class="mc-help" data-metric-key="smoothness">?</span>
+            </header>
+            <div class="mc-value"><span class="num" data-val>—</span><span class="mc-unit">%</span></div>
+            <div class="mc-bar"><div class="mc-bar-fill" style="width:0%"></div></div>
+            <footer class="mc-foot">
+              <span class="mc-trend neutral">—</span>
+              <span class="mc-spark mono">0</span>
+            </footer>
+          </article>
+
+          <article class="metric-card" data-metric="staydown">
+            <header class="mc-head">
+              <span class="mc-icon material-symbols-outlined">accessibility_new</span>
+              <span class="mc-name">Stay down</span>
+              <span class="mc-help" data-metric-key="staydown">?</span>
+            </header>
+            <div class="mc-value"><span class="num" data-val>—</span><span class="mc-unit">ms</span></div>
+            <div class="mc-bar"><div class="mc-bar-fill" style="width:0%"></div></div>
+            <footer class="mc-foot">
+              <span class="mc-trend neutral">—</span>
+              <span class="mc-spark mono">0</span>
+            </footer>
+          </article>
+
+          <article class="metric-card" data-metric="pause">
+            <header class="mc-head">
+              <span class="mc-icon material-symbols-outlined">pause_circle</span>
+              <span class="mc-name">Pause time</span>
+              <span class="mc-help" data-metric-key="pause">?</span>
+            </header>
+            <div class="mc-value"><span class="num" data-val>—</span><span class="mc-unit">ms</span></div>
+            <div class="mc-bar"><div class="mc-bar-fill" style="width:0%"></div></div>
+            <footer class="mc-foot">
+              <span class="mc-trend neutral">—</span>
+              <span class="mc-spark mono">0</span>
+            </footer>
+          </article>
+
+          <article class="metric-card" data-metric="backstroke">
+            <header class="mc-head">
+              <span class="mc-icon material-symbols-outlined">arrow_back</span>
+              <span class="mc-name">Backstroke</span>
+              <span class="mc-help" data-metric-key="backstroke">?</span>
+            </header>
+            <div class="mc-value"><span class="num" data-val>—</span><span class="mc-unit">cm</span></div>
+            <div class="mc-bar"><div class="mc-bar-fill" style="width:0%"></div></div>
+            <footer class="mc-foot">
+              <span class="mc-trend neutral">—</span>
+              <span class="mc-spark mono">0</span>
+            </footer>
+          </article>
+
+          <article class="metric-card" data-metric="follow">
+            <header class="mc-head">
+              <span class="mc-icon material-symbols-outlined">arrow_forward</span>
+              <span class="mc-name">Follow-through</span>
+              <span class="mc-help" data-metric-key="follow">?</span>
+            </header>
+            <div class="mc-value"><span class="num" data-val>—</span><span class="mc-unit">cm</span></div>
+            <div class="mc-bar"><div class="mc-bar-fill" style="width:0%"></div></div>
+            <footer class="mc-foot">
+              <span class="mc-trend neutral">—</span>
+              <span class="mc-spark mono">0</span>
+            </footer>
+          </article>
+        </div>
+
+        <!-- Pro Biomechanics & Radar section -->
+        <div class="pro-analytics-grid">
+          <article class="adv-card radar-card">
+            <header class="adv-head">
+              <div>
+                <div class="adv-kicker">Biomechanical DNA</div>
+                <div class="adv-title">6-Axis Stroke Balance</div>
+              </div>
+              <div class="radar-legend">
+                <span class="r-leg-cur"><i style="background:var(--accent)"></i> Shot</span>
+                <span class="r-leg-avg"><i style="background:var(--good)"></i> Avg</span>
+              </div>
+            </header>
+            <div class="radar-stage">
+              <svg viewBox="0 0 280 250" class="radar-svg" id="radar-svg">
+                <!-- Background Grid Web -->
+                <polygon points="140,25 235,75 235,175 140,225 45,175 45,75" fill="none" stroke="var(--border-soft)" stroke-width="1"/>
+                <polygon points="140,58 203,92 203,158 140,192 77,158 77,92" fill="none" stroke="var(--border-soft)" stroke-width="1"/>
+                <polygon points="140,92 172,108 172,142 140,158 108,142 108,108" fill="none" stroke="var(--border-soft)" stroke-width="1"/>
+                <!-- Axes -->
+                <line x1="140" y1="125" x2="140" y2="25" stroke="var(--border-soft)" stroke-width="1"/>
+                <line x1="140" y1="125" x2="235" y2="75" stroke="var(--border-soft)" stroke-width="1"/>
+                <line x1="140" y1="125" x2="235" y2="175" stroke="var(--border-soft)" stroke-width="1"/>
+                <line x1="140" y1="125" x2="140" y2="225" stroke="var(--border-soft)" stroke-width="1"/>
+                <line x1="140" y1="125" x2="45" y2="175" stroke="var(--border-soft)" stroke-width="1"/>
+                <line x1="140" y1="125" x2="45" y2="75" stroke="var(--border-soft)" stroke-width="1"/>
+                <!-- Labels -->
+                <text x="140" y="16" text-anchor="middle" class="radar-lbl">Straight</text>
+                <text x="240" y="72" text-anchor="start" class="radar-lbl">Smooth</text>
+                <text x="240" y="180" text-anchor="start" class="radar-lbl">Follow</text>
+                <text x="140" y="240" text-anchor="middle" class="radar-lbl">Stay-Down</text>
+                <text x="40" y="180" text-anchor="end" class="radar-lbl">Pause</text>
+                <text x="40" y="72" text-anchor="end" class="radar-lbl">Power</text>
+                <!-- Session Avg Polygon -->
+                <polygon id="radar-poly-avg" points="140,125 140,125 140,125 140,125 140,125 140,125"
+                  fill="oklch(0.62 0.13 155 / 0.15)" stroke="var(--good)" stroke-width="1.5" stroke-dasharray="3 3"/>
+                <!-- Current Shot Polygon -->
+                <polygon id="radar-poly-cur" points="140,125 140,125 140,125 140,125 140,125 140,125"
+                  fill="oklch(0.55 0.18 250 / 0.35)" stroke="var(--accent)" stroke-width="2.5"/>
+              </svg>
+            </div>
+          </article>
+
+          <!-- Shot history strip -->
+          <div class="history-strip">
+            <div class="hs-head">
+              <span class="kicker">Session history</span>
+              <span class="hs-legend">
+                <span class="hs-leg-i" style="background:var(--grade-a)"></span> A
+                <span class="hs-leg-i" style="background:var(--grade-b)"></span> B
+                <span class="hs-leg-i" style="background:var(--grade-c)"></span> C
+                <span class="hs-leg-i" style="background:var(--grade-d)"></span> D
+                <span class="hs-leg-i" style="background:var(--grade-f)"></span> F
+              </span>
+            </div>
+            <div class="hs-bars" id="hs-bars"></div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- RIGHT COLUMN — Deviation trace + Wrist twist + Tip Strike + Cue 3D -->
+      <aside class="col-side">
+
+        <article class="adv-card">
+          <header class="adv-head">
+            <div>
+              <div class="adv-kicker">Cue Tip Strike Zone</div>
+              <div class="adv-title">Tip offset & English</div>
+            </div>
+            <span class="chip" id="tip-offset-chip">Center</span>
+          </header>
+          <div class="tip-stage">
+            <svg viewBox="0 0 200 150" class="tip-svg">
+              <defs>
+                <radialGradient id="ball-grad" cx="40%" cy="40%" r="60%">
+                  <stop offset="0%" stop-color="var(--bg-card)" />
+                  <stop offset="100%" stop-color="var(--bg-canvas)" />
+                </radialGradient>
+              </defs>
+              <!-- Billiard Ball Circle -->
+              <circle cx="100" cy="75" r="55" fill="url(#ball-grad)" stroke="var(--border-hi)" stroke-width="2"/>
+              <!-- Crosshairs & Zones -->
+              <line x1="100" y1="20" x2="100" y2="130" stroke="var(--border-soft)" stroke-width="1" stroke-dasharray="2 2"/>
+              <line x1="45" y1="75" x2="155" y2="75" stroke="var(--border-soft)" stroke-width="1" stroke-dasharray="2 2"/>
+              <circle cx="100" cy="75" r="15" fill="none" stroke="var(--border-soft)" stroke-width="1" stroke-dasharray="2 2"/>
+              <circle cx="100" cy="75" r="35" fill="none" stroke="var(--border-soft)" stroke-width="1" stroke-dasharray="2 2"/>
+              <!-- Tip Contact Dot + Glow -->
+              <g id="tip-contact-point" transform="translate(100 75)">
+                <circle cx="0" cy="0" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/>
+                <circle cx="0" cy="0" r="2.5" fill="var(--accent)"/>
+              </g>
+            </svg>
+            <div class="tip-readout">
+              <span class="mono" id="tip-coords">X: 0.0mm · Y: 0.0mm</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="adv-card">
+          <header class="adv-head">
+            <div>
+              <div class="adv-kicker">Deviation trace</div>
+              <div class="adv-title">Lateral wobble · top-down</div>
+            </div>
+            <span class="chip mono" id="trace-dev-chip">Last shot</span>
+          </header>
+          <div class="trace-stage">
+            <svg class="trace-bg" viewBox="0 0 240 360" preserveAspectRatio="none">
+              <defs>
+                <pattern id="trace-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                  <path d="M20 0H0V20" fill="none" stroke="currentColor" stroke-width="0.5" opacity="0.4"/>
+                </pattern>
+              </defs>
+              <rect width="240" height="360" fill="url(#trace-grid)" color="var(--border-soft)"/>
+              <line x1="120" y1="0" x2="120" y2="360" stroke="var(--accent-line)" stroke-width="1" stroke-dasharray="4 4"/>
+              <text x="126" y="18" font-family="JetBrains Mono" font-size="9" fill="var(--fg-faint)">centerline</text>
+            </svg>
+            <svg class="trace-path" viewBox="0 0 240 360" preserveAspectRatio="none">
+              <path id="trace-line"
+                d="M120,355 C118,310 122,275 119,240 C115,205 124,170 121,135 C118,100 122,70 120,40 L120,10"
+                fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
+              <circle id="trace-end-dot" cx="120" cy="10" r="4" fill="var(--accent)"/>
+              <circle id="trace-start-dot" cx="120" cy="355" r="3" fill="var(--fg-muted)"/>
+            </svg>
+            <div class="trace-scale">
+              <span>−4 mm</span><span>0</span><span>+4 mm</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="adv-card">
+          <header class="adv-head">
+            <div>
+              <div class="adv-kicker">Wrist twist</div>
+              <div class="adv-title">Roll at impact</div>
+            </div>
+            <span class="chip" id="twist-chip">0.0°</span>
+          </header>
+          <div class="twist-stage">
+            <svg viewBox="0 0 200 110" class="twist-svg">
+              <path d="M10,100 A 90 90 0 0 1 190,100" fill="none" stroke="var(--border)" stroke-width="2"/>
+              <path d="M10,100 A 90 90 0 0 1 190,100" fill="none" stroke="var(--accent-line)" stroke-width="6" stroke-dasharray="2 6" opacity="0.5"/>
+              <line x1="100" y1="100" x2="100" y2="14" stroke="var(--border-hi)" stroke-width="1" stroke-dasharray="2 3"/>
+              <g id="twist-needle" transform="rotate(0 100 100)">
+                <line x1="100" y1="100" x2="100" y2="20" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="100" cy="20" r="4" fill="var(--accent)"/>
+              </g>
+              <circle cx="100" cy="100" r="6" fill="var(--bg-card)" stroke="var(--fg-muted)" stroke-width="1.5"/>
+              <text x="14" y="108" font-family="JetBrains Mono" font-size="9" fill="var(--fg-dim)">−90°</text>
+              <text x="170" y="108" font-family="JetBrains Mono" font-size="9" fill="var(--fg-dim)">+90°</text>
+              <text x="92" y="14" font-family="JetBrains Mono" font-size="9" fill="var(--fg-dim)">0°</text>
+            </svg>
+            <div class="twist-readout"><span class="num" id="twist-val">0.0</span><span class="unit">deg</span></div>
+          </div>
+        </article>
+
+        <article class="adv-card">
+          <header class="adv-head">
+            <div>
+              <div class="adv-kicker">Cue orientation</div>
+              <div class="adv-title" id="cue-rate-lbl">Live · 50–100 Hz</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button class="chip" id="btn-calibrate-cue" style="cursor:pointer" title="Zero roll & pitch while cue rests level on the table">Tare 0°</button>
+              <span class="chip is-live"><span class="dot is-online"></span> live</span>
+            </div>
+          </header>
+          <div class="cue-stage">
+            <svg viewBox="0 0 320 195" class="cue-svg">
+              <line x1="20" y1="160" x2="300" y2="160" stroke="var(--border)" stroke-width="1" stroke-dasharray="3 3"/>
+              <g id="cue-group" transform="translate(160 100) rotate(0)">
+                <rect x="-110" y="-3" width="180" height="6" rx="3" fill="var(--fg)" />
+                <rect x="-110" y="-3" width="40" height="6" rx="3" fill="var(--fg-muted)" />
+                <circle cx="72" cy="0" r="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+              </g>
+              <text id="cue-pitch-txt" x="20" y="20" font-family="JetBrains Mono" font-size="10" fill="var(--fg-muted)">PITCH 0.0°</text>
+              <text id="cue-yaw-txt"   x="20" y="36" font-family="JetBrains Mono" font-size="10" fill="var(--fg-muted)">YAW 0.0°</text>
+              <text id="cue-roll-txt"  x="20" y="52" font-family="JetBrains Mono" font-size="10" fill="var(--fg-muted)">ROLL 0.0°</text>
+              <!-- Cue orientation state — updates via poolgod:cueState event -->
+              <rect id="cue-state-bg" x="0" y="136" width="320" height="44" rx="0" fill="transparent"/>
+              <text id="cue-state-txt" x="160" y="164" text-anchor="middle"
+                    font-family="JetBrains Mono" font-size="15" font-weight="bold"
+                    fill="var(--fg-muted)">— CONNECT SENSOR —</text>
+            </svg>
+          </div>
+        </article>
+
+      </aside>
+    </div>
+  </section>
+
+  <!-- ═══════ TRACE VIEW ═══════ -->
+  <section class="view" id="view-trace">
+    <div class="view-header">
+      <div>
+        <div class="kicker">Diagnostics</div>
+        <h2 class="view-title">Shot trace</h2>
+      </div>
+      <div class="view-actions">
+        <select class="select" id="trace-shot-select">
+          <option>No shots yet</option>
+        </select>
+        <button class="btn btn-outline btn-sm" id="btn-export-trace">Export CSV</button>
+      </div>
+    </div>
+    <div class="trace-wrap">
+      <div class="trace-legend" style="justify-content:space-between;flex-wrap:wrap">
+        <div style="display:flex;gap:var(--s-5);flex-wrap:wrap">
+          <span><i style="background:var(--accent)"></i> Cue position (cm)</span>
+          <span><i style="background:var(--bad)"></i> Velocity (m/s)</span>
+          <span><i style="background:var(--good)"></i> Roll (°)</span>
+        </div>
+        <div class="mono" id="trace-hover-readout" style="font-size:11px;color:var(--fg-muted)">Hover chart to inspect sample telemetry</div>
+      </div>
+      <canvas id="trace-canvas"></canvas>
+      <div class="trace-axis" id="trace-axis">
+        <span>0.0s</span><span>0.5s</span><span>1.0s</span><span>1.5s</span><span>2.0s</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════ HISTORY VIEW ═══════ -->
+  <section class="view" id="view-history">
+    <div class="view-header">
+      <div>
+        <div class="kicker" id="history-kicker">Player 1 · session</div>
+        <h2 class="view-title">Shot history</h2>
+      </div>
+      <div class="view-actions">
+        <div class="seg" id="history-filter">
+          <button class="seg-i is-active" data-filter="all">All</button>
+          <button class="seg-i" data-filter="ab">A–B</button>
+          <button class="seg-i" data-filter="cf">C–F</button>
+        </div>
+        <button class="btn btn-outline btn-sm" id="btn-export-history"><span class="material-symbols-outlined" style="font-size:16px">file_download</span>Export</button>
+      </div>
+    </div>
+    <div class="history-table-wrap"><div class="history-table" id="history-table"></div></div>
+  </section>
+
+  <!-- ═══════ COMPARE VIEW ═══════ -->
+  <section class="view" id="view-compare">
+    <div class="view-header">
+      <div>
+        <div class="kicker">Side-by-side</div>
+        <h2 class="view-title">Compare shots</h2>
+      </div>
+    </div>
+    <div class="compare-pickers">
+      <div class="cp-col">
+        <div class="kicker">Shot A</div>
+        <select class="select select-lg" id="cmp-a">
+          <option>No shots yet</option>
+        </select>
+      </div>
+      <div class="cp-vs">VS</div>
+      <div class="cp-col">
+        <div class="kicker">Shot B</div>
+        <select class="select select-lg" id="cmp-b">
+          <option>No shots yet</option>
+        </select>
+      </div>
+    </div>
+    <div class="compare-table" id="compare-table"></div>
+  </section>
+
+  <!-- ═══════ PROGRESS VIEW ═══════ -->
+  <section class="view" id="view-progress">
+    <div class="view-header">
+      <div>
+        <div class="kicker">Session</div>
+        <h2 class="view-title">Progress</h2>
+      </div>
+      <div class="view-actions">
+        <div class="seg" id="prog-range">
+          <button class="seg-i" data-range="7">7d</button>
+          <button class="seg-i is-active" data-range="30">30d</button>
+          <button class="seg-i" data-range="all">All</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="prog-summary">
+      <div class="ps-card">
+        <div class="kicker">Total shots</div>
+        <div class="ps-val num" id="ps-total">0</div>
+        <div class="ps-delta neutral">this session</div>
+      </div>
+      <div class="ps-card">
+        <div class="kicker">Session avg</div>
+        <div class="ps-val num" id="ps-avg">—</div>
+        <div class="ps-delta neutral">score / 100</div>
+      </div>
+      <div class="ps-card">
+        <div class="kicker">Best streak</div>
+        <div class="ps-val num" id="ps-streak">0</div>
+        <div class="ps-delta neutral">A-grades in a row</div>
+      </div>
+      <div class="ps-card">
+        <div class="kicker">Best score</div>
+        <div class="ps-val num" id="ps-best">—</div>
+        <div class="ps-delta neutral">this session</div>
+      </div>
+    </div>
+
+    <div class="prog-chart-wrap">
+      <header class="adv-head">
+        <div>
+          <div class="adv-kicker">Consistency trend</div>
+          <div class="adv-title">Shot-by-shot · this session</div>
+        </div>
+        <div class="legend-inline">
+          <span><i style="background:var(--accent)"></i>Score</span>
+          <span><i style="background:var(--good)"></i>Straightness</span>
+          <span><i style="background:var(--warn)"></i>Smoothness</span>
+        </div>
+      </header>
+      <canvas id="prog-canvas"></canvas>
+    </div>
+
+    <div class="prog-breakdown">
+      <article class="adv-card">
+        <header class="adv-head">
+          <div>
+            <div class="adv-kicker">Power-Control Frontier</div>
+            <div class="adv-title">Speed vs Straightness</div>
+          </div>
+          <span class="chip" id="sweet-spot-chip">Sweet spot: ~2.5 m/s</span>
+        </header>
+        <div style="padding: 10px 14px 14px">
+          <canvas id="scatter-canvas" style="width:100%;height:150px"></canvas>
+        </div>
+      </article>
+      <article class="adv-card">
+        <header class="adv-head">
+          <div>
+            <div class="adv-kicker">Grade distribution</div>
+            <div class="adv-title">This session</div>
+          </div>
+        </header>
+        <div class="grade-dist" id="grade-dist"></div>
+      </article>
+      <article class="adv-card">
+        <header class="adv-head">
+          <div>
+            <div class="adv-kicker">Personal records</div>
+            <div class="adv-title">Session bests</div>
+          </div>
+        </header>
+        <ul class="pr-list">
+          <li><span class="pr-k">Highest score</span><span class="pr-v num" id="pr-score">—</span><span class="pr-d" id="pr-score-d">—</span></li>
+          <li><span class="pr-k">Best straightness</span><span class="pr-v num" id="pr-straight">—</span><span class="pr-d" id="pr-straight-d">—</span></li>
+          <li><span class="pr-k">Cleanest pause</span><span class="pr-v num" id="pr-pause">—</span><span class="pr-d" id="pr-pause-d">—</span></li>
+          <li><span class="pr-k">Top cue speed</span><span class="pr-v num" id="pr-speed">—</span><span class="pr-d" id="pr-speed-d">—</span></li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+</main>
+
+<!-- Shot toast -->
+<div class="shot-toast" id="shot-toast" hidden>
+  <span class="material-symbols-outlined">bolt</span>
+  <span>New shot recorded</span>
+  <span class="num" id="toast-grade">A</span>
+</div>
+
+<!-- ═══════ METRIC INFO POPOVER ═══════ -->
+<div class="mip" id="metric-pop" hidden>
+  <div class="mip-arrow"></div>
+  <div class="mip-head">
+    <span class="mip-icon material-symbols-outlined" id="mip-icon">info</span>
+    <strong class="mip-title" id="mip-title">—</strong>
+    <button class="mip-close" id="mip-close" aria-label="Close">✕</button>
+  </div>
+  <p class="mip-body" id="mip-body"></p>
+  <div class="mip-range" id="mip-range">
+    <span class="mip-bad"  id="mip-bad"></span>
+    <span class="mip-good" id="mip-good"></span>
+  </div>
+</div>
+
+<!-- ═══════ SETTINGS, CALIBRATION & TELEMETRY MODAL ═══════ -->
+<div class="settings-backdrop" id="settings-modal" hidden>
+  <div class="settings-dialog" role="dialog" aria-labelledby="settings-title">
+    <header class="settings-head">
+      <div>
+        <div class="kicker">Configuration & Diagnostics</div>
+        <h2 class="settings-title" id="settings-title">PoolGod Settings</h2>
+      </div>
+      <button class="icon-btn" id="btn-settings-close" aria-label="Close settings">
+        <span class="material-symbols-outlined">close</span>
+      </button>
+    </header>
+
+    <div class="settings-body">
+      <!-- 1. Audio & Hands-Free Voice Coaching -->
+      <section class="settings-sec">
+        <div class="adv-kicker">Hands-Free Practice</div>
+        <div class="settings-row">
+          <div>
+            <div class="settings-lbl">Voice Coaching & Audio Feedback</div>
+            <div class="settings-sub">Speaks shot grade, score, and focus metric aloud so you can stay down on the table</div>
+          </div>
+          <input type="checkbox" id="chk-voice-coach" class="settings-chk" />
+        </div>
+        <div class="settings-row">
+          <div>
+            <div class="settings-lbl">Shot Chime Sound Effects</div>
+            <div class="settings-sub">Subtle Web Audio synthesizer tone on shot detection & grade</div>
+          </div>
+          <input type="checkbox" id="chk-sound-fx" class="settings-chk" checked />
+        </div>
+      </section>
+
+      <!-- 2. Player Names & Sensor Calibration -->
+      <section class="settings-sec">
+        <div class="adv-kicker">Players & Sensor Calibration</div>
+        <div class="settings-grid-2">
+          <label class="settings-field">
+            <span>Active Player Name</span>
+            <input type="text" id="inp-player-name" class="select" placeholder="Player 1" />
+          </label>
+          <div class="settings-field">
+            <span>Cue Table Level Tare (0.0°)</span>
+            <div style="display:flex;gap:8px;align-items:center">
+              <button class="btn btn-outline btn-sm" id="btn-modal-calibrate">
+                <span class="material-symbols-outlined" style="font-size:16px">straighten</span>
+                Calibrate Level Now
+              </button>
+              <span class="mono" id="cal-offset-readout" style="font-size:11px;color:var(--fg-muted)">Roll: 0.0° · Pitch: 0.0°</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Broadcast Relay & Live Latency Telemetry -->
+      <section class="settings-sec">
+        <div class="adv-head" style="margin-bottom:6px">
+          <div>
+            <div class="adv-kicker">OBS Relay & Transport</div>
+            <div class="settings-lbl">WebSocket + Local BroadcastChannel Bus</div>
+          </div>
+          <span class="chip mono" id="relay-status-chip">Local Bus Active</span>
+        </div>
+        <div class="settings-grid-2" style="margin-bottom:10px">
+          <label class="settings-field">
+            <span>Relay Endpoint URL</span>
+            <input type="text" id="inp-relay-url" class="select mono" placeholder="ws://localhost:8182" />
+          </label>
+          <div class="settings-field" style="justify-content:flex-end">
+            <span>&nbsp;</span>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-outline btn-sm" id="btn-relay-reconnect">Reconnect Relay</button>
+              <button class="btn btn-ghost btn-sm" id="btn-latency-reset">Reset Timings</button>
+            </div>
+          </div>
+        </div>
+        <div class="latency-table-wrap">
+          <table class="latency-table mono" id="latency-table">
+            <thead>
+              <tr><th>Pipeline Stage</th><th>Count</th><th>Last</th><th>Mean</th><th>Min</th><th>Max</th></tr>
+            </thead>
+            <tbody id="latency-tbody">
+              <tr><td colspan="6" style="text-align:center;color:var(--fg-muted)">Fire or play a shot to measure stage timings</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 4. Session Storage & Backup -->
+      <section class="settings-sec">
+        <div class="adv-kicker">Session Persistence</div>
+        <div class="settings-row">
+          <div>
+            <div class="settings-lbl">Persist History Across Reloads</div>
+            <div class="settings-sub">Saves shots in browser storage to power 7d / 30d / All-time Progress analytics</div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-outline btn-sm" id="btn-export-json">Export JSON</button>
+            <label class="btn btn-outline btn-sm" style="cursor:pointer">
+              Import JSON
+              <input type="file" id="inp-import-json" accept=".json" hidden />
+            </label>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="trainer.js"></script>
+</body>
+</html>

@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>PoolGod Broadcast Overlay</title>
+  <meta name="description" content="PoolGod broadcast telemetry overlay for OBS Browser Source">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@600;700;800&display=swap">
+  <link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+
+  <!-- ── Connect / Status CTA ──────────────────────────────────────────────── -->
+  <div id="connect-cta" class="overlay-connect-cta hidden">
+    <div class="overlay-connect-mark">
+      <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="12" r="9"/>
+        <circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/>
+      </svg>
+    </div>
+    <div class="overlay-connect-title">PoolGod TELEMETRY</div>
+    <div id="cta-sub" class="overlay-connect-sub">Waiting for live feed…</div>
+    <div id="countdown" class="countdown"></div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════════════════
+       HUD Layout — broadcast telemetry tower (top-right)
+  ═══════════════════════════════════════════════════════════════════════════ -->
+  <div id="hud" class="hud">
+
+    <!-- Brand & live player strip -->
+    <div class="hud-brand">
+      <div class="hud-logo">
+        <span class="hud-live-dot"></span>
+        PoolGod
+      </div>
+      <div id="hud-player-badge" class="hud-player-badge hidden">—</div>
+      <div id="hud-shot-count" class="hud-shot-count">SHOT #0</div>
+    </div>
+
+    <!-- Main telemetry card -->
+    <div id="hud-card" class="hud-card">
+
+      <!-- Radial Grade + Score -->
+      <div class="hud-grade-row">
+        <div class="hud-ring-wrap">
+          <svg class="hud-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
+            <circle class="hud-ring-track" cx="44" cy="44" r="38" />
+            <circle class="hud-ring-arc" id="hud-ring-arc" cx="44" cy="44" r="38" stroke-dasharray="238.76" stroke-dashoffset="238.76" />
+          </svg>
+          <div id="hud-grade" class="hud-grade grade-a">—</div>
+        </div>
+        <div class="hud-grade-desc">
+          <div class="hud-grade-label">Shot Quality</div>
+          <div class="hud-score-line">
+            <span id="hud-score" class="hud-grade-score">—</span><span class="hud-score-denom">/100</span>
+          </div>
+          <div class="hud-chips">
+            <span class="hud-mini-chip" id="hud-rhythm">Rhythm —</span>
+            <span class="hud-mini-chip" id="hud-staydown">Hold —ms</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Metric bars -->
+      <div class="hud-metrics">
+        <div class="hud-metric">
+          <div class="hud-metric-label">Straight</div>
+          <div class="hud-metric-bar">
+            <div id="hud-straight-bar" class="hud-metric-fill" style="width:0%"></div>
+          </div>
+          <div id="hud-straight-val" class="hud-metric-val">—</div>
+        </div>
+
+        <div class="hud-metric">
+          <div class="hud-metric-label">Spin Ctrl</div>
+          <div class="hud-metric-bar">
+            <div id="hud-spin-bar" class="hud-metric-fill fill-gold" style="width:0%"></div>
+          </div>
+          <div id="hud-spin-val" class="hud-metric-val">—</div>
+        </div>
+
+        <div class="hud-metric">
+          <div class="hud-metric-label">Smooth</div>
+          <div class="hud-metric-bar">
+            <div id="hud-follow-bar" class="hud-metric-fill fill-cyan" style="width:0%"></div>
+          </div>
+          <div id="hud-follow-val" class="hud-metric-val">—</div>
+        </div>
+
+        <div class="hud-metric">
+          <div class="hud-metric-label">Cue Level</div>
+          <div class="hud-metric-bar">
+            <div id="hud-level-bar" class="hud-metric-fill fill-violet" style="width:0%"></div>
+          </div>
+          <div id="hud-level-val" class="hud-metric-val">—</div>
+        </div>
+      </div>
+
+      <!-- Speed & Pause footer -->
+      <div class="hud-speed">
+        <div class="hud-speed-left">
+          <span class="hud-speed-kicker">CUE SPEED</span>
+          <div class="hud-speed-num-row">
+            <div id="hud-speed-val" class="hud-speed-val">—</div>
+            <div class="hud-speed-unit">km/h</div>
+          </div>
+        </div>
+        <div class="hud-pause-box">
+          <span class="hud-speed-kicker">PAUSE</span>
+          <div id="hud-pause-val" class="hud-pause-val">— ms</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════════════════
+       Lower Third Layout — broadcast ticker banner
+  ═══════════════════════════════════════════════════════════════════════════ -->
+  <div id="lower-third" class="lower-third">
+    <div id="lt-shot-ring" class="shot-ring"></div>
+
+    <div class="lt-accent-slash"></div>
+
+    <!-- Brand -->
+    <div class="lt-brand">
+      <div class="lt-logo">PoolGod</div>
+      <div class="lt-tagline">Live Telemetry</div>
+    </div>
+
+    <!-- Player badge -->
+    <div id="lt-player-badge" class="lt-player-badge hidden">—</div>
+
+    <div class="lt-divider"></div>
+
+    <!-- Grade -->
+    <div class="lt-stat">
+      <div class="lt-stat-label">Grade</div>
+      <div id="lt-grade" class="lt-stat-value grade-a">—</div>
+    </div>
+
+    <div class="lt-divider"></div>
+
+    <!-- Straightness bar -->
+    <div class="lt-bar-wrap">
+      <div class="lt-bar-head">
+        <span class="lt-stat-label">Straightness</span>
+        <span id="lt-straight-val" class="lt-bar-pct">—</span>
+      </div>
+      <div class="lt-bar">
+        <div id="lt-straight-bar" class="lt-bar-fill" style="width:0%"></div>
+      </div>
+    </div>
+
+    <div class="lt-divider"></div>
+
+    <!-- Speed -->
+    <div class="lt-stat">
+      <div class="lt-stat-label">Cue Speed</div>
+      <div class="lt-stat-value" style="display:flex;align-items:baseline;gap:5px">
+        <span id="lt-speed-val">—</span>
+        <span class="lt-stat-unit">km/h</span>
+      </div>
+    </div>
+
+    <div class="lt-divider"></div>
+
+    <!-- Rhythm -->
+    <div class="lt-stat">
+      <div class="lt-stat-label">Rhythm</div>
+      <div id="lt-rhythm-val" class="lt-stat-value lt-val-sm">—</div>
+    </div>
+
+    <div class="lt-divider"></div>
+
+    <!-- Shot counter -->
+    <div class="lt-stat">
+      <div class="lt-stat-label">Shot</div>
+      <div id="lt-shot-count" class="lt-stat-value lt-val-sm">#0</div>
+    </div>
+
+  </div>
+
+  <script type="module" src="overlay.js"></script>
+</body>
+</html>

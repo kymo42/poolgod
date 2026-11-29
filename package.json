@@ -1,0 +1,30 @@
+{
+  "name": "poolgod",
+  "version": "1.0.0",
+  "description": "Open-source Bluetooth smart cue stroke analyser, telemetry studio, and OBS broadcast overlay for cue sports.",
+  "homepage": "https://poolgod.fyi",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kymo42/poolgod.git"
+  },
+  "main": "app.js",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "relay": "node obs-server.js"
+  },
+  "keywords": [
+    "pool",
+    "billiards",
+    "snooker",
+    "imu",
+    "web-bluetooth",
+    "obs-overlay",
+    "telemetry",
+    "xiao-nrf52840"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.19.0"
+  }
+}

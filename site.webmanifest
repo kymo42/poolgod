@@ -1,0 +1,14 @@
+{
+  "name": "PoolGod — Cue Telemetry Studio",
+  "short_name": "PoolGod",
+  "description": "Open-source Bluetooth cue stroke analyser and OBS broadcast telemetry studio",
+  "theme_color": "#080b10",
+  "background_color": "#080b10",
+  "display": "standalone",
+  "orientation": "any",
+  "start_url": "/",
+  "icons": [
+    { "src": "apple-touch-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" },
+    { "src": "favicon.svg",          "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
