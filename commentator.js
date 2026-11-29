@@ -396,6 +396,7 @@
     };
 
     realWs.onmessage = ({ data: raw }) => {
+      if (raw === 'hb') return;
       try {
         const msg = JSON.parse(raw);
         handleIncomingRelayMsg(msg);
@@ -453,15 +454,20 @@
     document.getElementById('pop-state').textContent = relay.connected ? 'Connected' : 'Disconnected';
   }
 
-  // 1-second tick: uptime display + real RTT ping (live) or mock simulation
-  let _lastPingT0 = 0;
+  // 1-second tick: uptime display + hibernation-friendly keepalive
+  let _hbTicks = 0;
   function sendCommentatorPing() {
+    if (document.hidden) return;
     const t0 = Date.now();
-    _lastPingT0 = t0;
     const msg = { type: 'ping', t0, msgId: `cping-${t0}` };
     _seenMsgIds.add(msg.msgId);
     if (!relay.mock && realWs && realWs.readyState === 1) {
-      try { realWs.send(JSON.stringify(msg)); } catch (_) {}
+      if (relay.url.startsWith('wss://')) {
+        // Zero-wake Cloudflare DO auto-response heartbeat (preserves DO hibernation)
+        try { realWs.send('hb'); } catch (_) {}
+      } else {
+        try { realWs.send(JSON.stringify(msg)); } catch (_) {}
+      }
     } else if (localBus) {
       try { localBus.postMessage(msg); } catch (_) {}
     }
@@ -469,10 +475,11 @@
 
   setInterval(() => {
     if (!relay.connected) return;
+    _hbTicks++;
     if (relay.mock) {
       relay.packets += relay.rate;
       relay.latency = Math.round(1 + Math.random() * 2); // Local BroadcastChannel ~1-3 ms
-    } else {
+    } else if (_hbTicks % 45 === 0) {
       sendCommentatorPing();
     }
     const sec = Math.floor((Date.now() - relay.startedAt) / 1000);

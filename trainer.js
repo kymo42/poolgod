@@ -1842,15 +1842,45 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMip()
 
 // ─── OBS relay & Zero-Config BroadcastChannel ─────────────────────────────────
 // Forwards shot events from app.js to both the local BroadcastChannel('poolgod_relay')
-// (instant zero-config cross-tab sync with Commentator & OBS Overlay tabs) and
-// the WebSocket relay server (for external OBS browser sources).
+// (instant zero-config cross-tab sync with Commentator & OBS Overlay tabs — $0 server cost)
+// and optionally the WebSocket relay server (local ws://localhost:8182 or Cloudflare DO).
+//
+// Scalability & Hibernation Design:
+//   - Solo visitors on HTTPS (poolgod.fyi) do NOT open a cloud Durable Object WebSocket
+//     unless `?room=` or `?relay=` is in the URL, or the user enables "Cloud OBS Relay"
+//     in Settings. Localhost/LAN dev servers still auto-connect to ws://localhost:8182.
+//   - Cloud WebSockets never send 3s JS-waking JSON pings; instead they use zero-wake
+//     `'hb'` auto-response frames every 45s so Cloudflare Durable Objects hibernate
+//     between shots (0 GB-s idle cost) and only measure RTT on connect + right after shots.
 let obsWs = null;
+let _obsReconnectTimer = null;
 const bcRelay = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('poolgod_relay') : null;
 const _pings = new Set();
+const _pageParams = new URLSearchParams(location.search);
+let cloudRelayEnabled = (
+  _pageParams.has('room') ||
+  _pageParams.has('relay') ||
+  localStorage.getItem('poolgod-cloud-relay') === 'true'
+);
 
 function getConfiguredRelayUrl() {
   const custom = localStorage.getItem('poolgod-relay-url');
   return (custom && custom.trim()) ? custom.trim() : defaultRelayUrl();
+}
+
+function isCloudRelayUrl(url) {
+  return typeof url === 'string' && url.startsWith('wss://');
+}
+
+function shouldConnectWebSocket() {
+  const url = getConfiguredRelayUrl();
+  if (!isCloudRelayUrl(url)) return true; // Local/LAN ws:// relay has zero cloud cost
+  return cloudRelayEnabled;
+}
+
+function updateRelayStatusChip(stateText) {
+  const chip = document.getElementById('relay-status-chip');
+  if (chip) chip.textContent = stateText;
 }
 
 function handleRelayIncoming(msg) {
@@ -1869,29 +1899,77 @@ if (bcRelay) {
 }
 
 function onRelayMessage(ev) {
+  if (ev.data === 'hb') return; // Zero-wake Cloudflare DO auto-response heartbeat
   let msg;
   try { msg = JSON.parse(ev.data); } catch (_) { return; }
   handleRelayIncoming(msg);
 }
 
-function connectOBS() {
+function disconnectOBS() {
+  clearTimeout(_obsReconnectTimer);
+  _obsReconnectTimer = null;
   if (obsWs) {
-    try { obsWs.onclose = null; obsWs.close(); } catch (_) {}
+    try { obsWs.onclose = null; obsWs.onerror = null; obsWs.close(); } catch (_) {}
+    obsWs = null;
   }
+  updateRelayStatusChip('Local Bus Only');
+}
+
+function sendSingleWsPing() {
+  if (obsWs?.readyState !== 1) return;
+  const t0 = Date.now();
+  if (_pings.size > 50) _pings.clear();
+  _pings.add(t0);
+  try { obsWs.send(JSON.stringify({ type: 'ping', t0, msgId: `ping-${t0}` })); } catch (_) {}
+}
+
+function connectOBS() {
+  clearTimeout(_obsReconnectTimer);
+  _obsReconnectTimer = null;
+  if (obsWs) {
+    try { obsWs.onclose = null; obsWs.onerror = null; obsWs.close(); } catch (_) {}
+    obsWs = null;
+  }
+  if (!shouldConnectWebSocket()) {
+    updateRelayStatusChip('Local Bus Only');
+    return;
+  }
+  if (document.hidden) return; // Don't open/reconnect sockets while tab is hidden
+
   const url = getConfiguredRelayUrl();
+  const isCloud = isCloudRelayUrl(url);
   const t0 = dashboardLatency.stamp();
+  updateRelayStatusChip(isCloud ? 'Connecting Cloud…' : 'Connecting Local…');
   try {
     obsWs = new WebSocket(url);
     obsWs.onopen = () => {
       dashboardLatency.record('relay connect (trainer→relay)', dashboardLatency.since(t0));
+      updateRelayStatusChip(isCloud ? 'Cloud Relay Live' : 'Local Relay Live');
       console.log(`[PoolGod] Relay connected: ${url}`);
+      // Measure initial RTT once on connect (does not block DO hibernation afterwards)
+      sendSingleWsPing();
     };
     obsWs.onmessage = onRelayMessage;
-    obsWs.onerror = () => { /* gracefully ignore if relay is off */ };
-    obsWs.onclose = () => setTimeout(connectOBS, 5000);
-  } catch (_) {}
+    obsWs.onerror = () => { /* gracefully ignore if local relay is off */ };
+    obsWs.onclose = () => {
+      obsWs = null;
+      updateRelayStatusChip('Local Bus Only');
+      if (shouldConnectWebSocket() && !document.hidden) {
+        _obsReconnectTimer = setTimeout(connectOBS, 5000);
+      }
+    };
+  } catch (_) {
+    updateRelayStatusChip('Local Bus Only');
+  }
 }
 connectOBS();
+
+// Reconnect cleanly when tab returns to foreground (if relay is enabled)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && shouldConnectWebSocket() && !obsWs) {
+    connectOBS();
+  }
+});
 
 /** Send a relay message over both BroadcastChannel (instant local) and WebSocket. */
 function relaySend(payload) {
@@ -1909,6 +1987,8 @@ function relaySend(payload) {
     obsWs.send(JSON.stringify(msg));
     dashboardLatency.record('relay send (stringify+ws)', dashboardLatency.since(t0));
     sent = true;
+    // Piggyback a single RTT check right after a shot while the DO is already awake
+    if (payload.type === 'shot') sendSingleWsPing();
   }
   return sent;
 }
@@ -1924,20 +2004,27 @@ window.addEventListener('poolgod:battery', ({ detail: d }) => {
   relaySend({ type: 'battery', data: d });
 });
 
-// Ping every 3 s. Enough samples to see a stable RTT without flooding.
-function pingRelay() {
+// Local BroadcastChannel RTT ping (zero server cost) every 5s when visible;
+// Cloud WebSocket uses zero-wake `'hb'` auto-response every 45s so DO hibernates cleanly.
+function pingLocalBus() {
+  if (document.hidden || !bcRelay) return;
   const t0 = Date.now();
   if (_pings.size > 50) _pings.clear();
   _pings.add(t0);
-  const pingMsg = { type: 'ping', t0, msgId: `ping-${t0}` };
-  if (bcRelay) {
-    try { bcRelay.postMessage(pingMsg); } catch (_) {}
-  }
-  if (obsWs?.readyState === 1) {
-    try { obsWs.send(JSON.stringify(pingMsg)); } catch (_) {}
-  }
+  try { bcRelay.postMessage({ type: 'ping', t0, msgId: `lping-${t0}` }); } catch (_) {}
 }
-setInterval(pingRelay, 3000);
+setInterval(pingLocalBus, 5000);
+
+setInterval(() => {
+  if (obsWs?.readyState !== 1) return;
+  const url = getConfiguredRelayUrl();
+  if (isCloudRelayUrl(url)) {
+    // Handled at Cloudflare edge by setWebSocketAutoResponse('hb', 'hb') — ZERO DO wakeups!
+    try { obsWs.send('hb'); } catch (_) {}
+  } else if (!document.hidden) {
+    sendSingleWsPing();
+  }
+}, 45000);
 
 // Periodic console breakdown
 setInterval(() => {
@@ -2098,23 +2185,26 @@ const btnSettings      = document.getElementById('btn-settings');
 const btnSettingsClose = document.getElementById('btn-settings-close');
 const inpPlayerName    = document.getElementById('inp-player-name');
 const btnSavePlayerName = document.getElementById('btn-save-player-name');
-const inpRelayUrl      = document.getElementById('inp-relay-url');
-const btnReconnectRelay = document.getElementById('btn-reconnect-relay');
-const latencyTbody     = document.getElementById('latency-tbody');
+const inpRelayUrl       = document.getElementById('inp-relay-url');
+const btnReconnectRelay = document.getElementById('btn-relay-reconnect');
+const btnLatencyReset   = document.getElementById('btn-latency-reset');
+const chkCloudRelay     = document.getElementById('chk-cloud-relay');
+const latencyTbody      = document.getElementById('latency-tbody');
 
 function renderLatencyModalTable() {
   if (!latencyTbody) return;
   const rows = dashboardLatency.summary();
   if (!rows.length) {
-    latencyTbody.innerHTML = '<tr><td colspan="5" style="color:var(--fg-dim)">No samples recorded yet</td></tr>';
+    latencyTbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--fg-dim)">No samples recorded yet</td></tr>';
     return;
   }
   latencyTbody.innerHTML = rows.map(r => `
     <tr>
       <td>${r.stage}</td>
-      <td>${r.n}</td>
+      <td>${r.count}</td>
+      <td>${r.last} ms</td>
       <td>${r.mean} ms</td>
-      <td>${r.p95} ms</td>
+      <td>${r.min} ms</td>
       <td>${r.max} ms</td>
     </tr>
   `).join('');
@@ -2125,6 +2215,7 @@ function openSettingsModal() {
   const p = players[activePlayerId - 1];
   if (inpPlayerName && p) inpPlayerName.value = p.name || `Player ${activePlayerId}`;
   if (inpRelayUrl) inpRelayUrl.value = localStorage.getItem('poolgod-relay-url') || '';
+  if (chkCloudRelay) chkCloudRelay.checked = cloudRelayEnabled;
   if (calOffsetReadout && p) {
     calOffsetReadout.textContent = `Roll: ${(p.rollOffset || 0).toFixed(1)}° · Pitch: ${(p.pitchOffset || 0).toFixed(1)}°`;
   }
@@ -2137,6 +2228,22 @@ if (btnSettingsClose) btnSettingsClose.addEventListener('click', () => { setting
 if (settingsModal) {
   settingsModal.addEventListener('click', (e) => {
     if (e.target === settingsModal) settingsModal.hidden = true;
+  });
+}
+
+if (chkCloudRelay) {
+  chkCloudRelay.addEventListener('change', () => {
+    cloudRelayEnabled = chkCloudRelay.checked;
+    try { localStorage.setItem('poolgod-cloud-relay', String(cloudRelayEnabled)); } catch (_) {}
+    if (cloudRelayEnabled) connectOBS();
+    else disconnectOBS();
+  });
+}
+
+if (btnLatencyReset) {
+  btnLatencyReset.addEventListener('click', () => {
+    dashboardLatency.reset();
+    renderLatencyModalTable();
   });
 }
 
@@ -2156,8 +2263,16 @@ if (btnSavePlayerName && inpPlayerName) {
 if (btnReconnectRelay && inpRelayUrl) {
   btnReconnectRelay.addEventListener('click', () => {
     const val = inpRelayUrl.value.trim();
-    if (val) localStorage.setItem('poolgod-relay-url', val);
-    else localStorage.removeItem('poolgod-relay-url');
+    if (val) {
+      localStorage.setItem('poolgod-relay-url', val);
+      if (isCloudRelayUrl(val)) {
+        cloudRelayEnabled = true;
+        if (chkCloudRelay) chkCloudRelay.checked = true;
+        try { localStorage.setItem('poolgod-cloud-relay', 'true'); } catch (_) {}
+      }
+    } else {
+      localStorage.removeItem('poolgod-relay-url');
+    }
     connectOBS();
   });
 }
