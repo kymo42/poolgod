@@ -1408,11 +1408,16 @@ body { overflow: hidden; }
   border: 1px solid var(--border);
   color: var(--accent-ink);
 }
+.welcome-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
 .welcome-repo-link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: 8px;
   padding: 5px 10px;
   border-radius: var(--r-sm);
   background: var(--accent-soft);
@@ -1421,7 +1426,12 @@ body { overflow: hidden; }
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
-  transition: background .15s, border-color .15s;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.welcome-repo-link--subtle {
+  background: var(--bg-card);
+  border-color: var(--border-hi);
+  color: var(--fg);
 }
 .welcome-repo-link:hover {
   background: var(--accent);
