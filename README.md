@@ -3,7 +3,7 @@
 > **Ultra-low-latency Bluetooth cue stroke analyser, training studio, and live OBS broadcast overlay for pool, snooker, and billiards.**  
 > Powered by Seeed XIAO BLE nRF52840 Sense + Web Bluetooth + Cloudflare Workers.
 
-**Live App:** [https://poolgod.fyi](https://poolgod.fyi) · **License:** [MIT](LICENSE)
+**Live App:** [https://poolgod.fyi](https://poolgod.fyi) · **3D Print Files:** [MakerWorld](https://makerworld.com/en/models/3727553-poolgod-open-source-smart-pool-cue-telemetry#profileId-4286160) · **Write-Up:** [Cueism.com](https://cueism.com/posts/poolgod) · **License:** [MIT](LICENSE)
 
 ---
 
@@ -51,8 +51,8 @@ poolgod/
 ### 1. Hardware & Firmware
 
 **Bill of Materials (~$18 USD):**
-- [Seeed Studio XIAO nRF52840 Sense](https://wiki.seeedstudio.com/XIAO_BLE/) (built-in LSM6DS3 6-axis IMU + BLE 5.0)
-- Small 3.7 V 100–150 mAh LiPo battery + compact 3D-printed cue-butt collar
+- [Seeed Studio XIAO nRF52840 Sense](https://www.seeedstudio.com/Seeed-XIAO-BLE-Sense-nRF52840-p-5253.html) ([Wiki](https://wiki.seeedstudio.com/XIAO_BLE/)) — built-in LSM6DS3 6-axis IMU + BLE 5.0 + onboard LiPo charger
+- Small 3.7 V 100–150 mAh LiPo battery + [3D-printed threaded cue-butt enclosure (MakerWorld — 3MF, STL & STEP)](https://makerworld.com/en/models/3727553-poolgod-open-source-smart-pool-cue-telemetry#profileId-4286160)
 
 **Flash Steps (Arduino IDE):**
 1. Install board package **Seeed nRF52 Boards** and library **Seeed Arduino LSM6DS3** via Library Manager.
