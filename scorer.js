@@ -238,6 +238,25 @@ export function analyzeShot(samples, peakRoll = 0, focusMode = 'balanced') {
   while (rawRollDelta < -180) rawRollDelta += 360;
   const impactRoll = +rawRollDelta.toFixed(1);
 
+  // ── Dynamic Pitch Change During Delivery (Shoulder / Elbow Drop Detector) ─
+  const pStart0 = Math.max(0, startDelivIdx - 1);
+  const pStart1 = Math.min(n - 1, startDelivIdx + 1);
+  let startPitchSum = 0, startPitchCnt = 0;
+  for (let i = pStart0; i <= pStart1; i++) {
+    startPitchSum += (samples[i].pitch || 0);
+    startPitchCnt++;
+  }
+  const startPitch = startPitchCnt > 0 ? startPitchSum / startPitchCnt : (samples[startDelivIdx].pitch || 0);
+  const impactPitch = samples[impactIdx].pitch || 0;
+  const deliveryPitchDelta = +(impactPitch - startPitch).toFixed(1);
+  let maxPitchExcursion = Math.abs(deliveryPitchDelta);
+  for (let i = startDelivIdx; i <= impactIdx; i++) {
+    const dev = Math.abs((samples[i].pitch || 0) - startPitch);
+    if (dev > maxPitchExcursion) maxPitchExcursion = dev;
+  }
+  const elbowDropDeg   = +maxPitchExcursion.toFixed(1);
+  const elbowDropScore = pct(100 - Math.max(0, elbowDropDeg - 0.6) * 18);
+
   // ── 4. Quality Metrics ─────────────────────────────────────────────────────
   const lateralRates = deliveryPhase.map(s => Math.sqrt(s.gy**2 + s.gz**2));
   const straightRms  = rms(lateralRates);
@@ -353,13 +372,18 @@ export function analyzeShot(samples, peakRoll = 0, focusMode = 'balanced') {
   const strokeSliceEnd   = Math.min(n - 1, endFollowIdx + padFrames);
   const traceLateralMm   = [];
   let maxLateralDevMm    = 0;
+  let peakSignedLatMm    = 0;
   for (let i = strokeSliceStart; i <= strokeSliceEnd; i++) {
     const posDevMm  = (p_y[i] - latOrigin) * K_PENDULUM * 1000;
     const gyroDevMm = ((samples[i].gz || 0) * 0.035);
     const devMm     = +(posDevMm + gyroDevMm).toFixed(2);
     traceLateralMm.push(devMm);
-    if (Math.abs(devMm) > maxLateralDevMm) maxLateralDevMm = +Math.abs(devMm).toFixed(2);
+    if (Math.abs(devMm) > maxLateralDevMm) {
+      maxLateralDevMm = +Math.abs(devMm).toFixed(2);
+      if (i >= startDelivIdx && i <= impactIdx) peakSignedLatMm = devMm;
+    }
   }
+  const steerDir = Math.abs(peakSignedLatMm) < 1.2 ? 'center' : (peakSignedLatMm > 0 ? 'right' : 'left');
 
   // Tip Deflection & Contact Offset (estimated from roll twist & gyro spin at impact)
   const tipDeflectionX = +((samples[impactIdx].gx || 0) * 0.04 + (rawRollDelta * 0.08)).toFixed(1);
@@ -379,6 +403,14 @@ export function analyzeShot(samples, peakRoll = 0, focusMode = 'balanced') {
     overall = Math.round(followDistScore * 0.90 + straightness * 0.10);
   } else if (focusMode === 'speed') {
     overall = Math.round(powerScore * 0.70 + straightness * 0.20 + followScore * 0.10);
+  } else if (focusMode === 'elbow-drop') {
+    overall = Math.round(elbowDropScore * 0.80 + straightness * 0.20);
+  } else if (focusMode === 'stay-down') {
+    overall = Math.round(stayDownScore * 0.80 + straightness * 0.20);
+  } else if (focusMode === 'pause') {
+    overall = Math.round(pauseScore * 0.80 + straightness * 0.20);
+  } else if (focusMode === 'quiet-wrist') {
+    overall = Math.round(levelScore * 0.80 + straightness * 0.20);
   } else {
     overall = Math.round(
       straightness * 0.35 +
@@ -418,6 +450,10 @@ export function analyzeShot(samples, peakRoll = 0, focusMode = 'balanced') {
     rhythmRatio,
     featherCount,
     maxLateralDevMm,
+    steerDir,
+    deliveryPitchDelta,
+    elbowDropDeg,
+    elbowDropScore:     Math.round(elbowDropScore),
     tipDeflectionX,
     tipDeflectionY,
     powerScore,
@@ -475,4 +511,188 @@ export function consistencyScore(shots) {
   const scores = shots.map(s => s.overall);
   const v = variance(scores);
   return Math.round(pct(100 - v * 0.5));
+}
+
+/**
+ * Practice Coach — evaluates a shot against 8 major biomechanical pool stroke flaws
+ * and returns a short, actionable spoken prompt + visual tip for the chosen drill.
+ *
+ * Supported drillMode values:
+ *   'auto-coach' | 'elbow-drop' | 'stay-down' | 'pause' | 'straightness' |
+ *   'quiet-wrist' | 'follow' | 'rhythm' | 'feathers' | 'balanced' | 'smoothness' | 'speed'
+ */
+export const PRACTICE_DRILLS = {
+  'auto-coach':   { label: 'Auto-Coach (All Flaws)', target: 'Clean stroke across all 8 checks' },
+  'elbow-drop':   { label: 'Shoulder / Elbow Drop',  target: 'Dynamic pitch change ≤ 1.8°' },
+  'stay-down':    { label: 'Stay-Down Discipline',   target: 'Hold finish ≥ 800 ms' },
+  'pause':        { label: 'Backswing Pause',        target: 'Transition pause ≥ 180 ms' },
+  'straightness': { label: 'Straight Delivery',      target: 'Straightness ≥ 84% (no L/R steer)' },
+  'quiet-wrist':  { label: 'Quiet Wrist (Roll)',     target: 'Impact roll within ±2.2°' },
+  'follow':       { label: 'Full Follow-Through',    target: 'Follow-through ≥ 11 cm & smooth' },
+  'rhythm':       { label: 'Slow-Back Rhythm',       target: 'Backswing:delivery ratio ≥ 1.8:1' },
+  'feathers':     { label: 'Decisive Pre-Shot',      target: 'Practice strokes ≤ 6 feathers' },
+  'balanced':     { label: 'Balanced',               target: 'All-around stroke quality' },
+  'smoothness':   { label: 'Smoothness',             target: 'Jerk-free acceleration through impact' },
+  'speed':        { label: 'Speed Control',          target: 'Consistent tip speed' },
+};
+
+export function evaluatePracticeCoach(s, drillMode = 'auto-coach') {
+  if (!s) return null;
+  const drill = PRACTICE_DRILLS[drillMode] ? drillMode : 'auto-coach';
+  const drillLabel = PRACTICE_DRILLS[drill].label;
+
+  const elbowDrop   = Number(s.elbowDropDeg ?? 0);
+  const stayDownMs  = Number(s.stayDownMs ?? 0);
+  const pauseMs     = Number(s.pauseTimeMs ?? 0);
+  const straight    = Number(s.straightness ?? 100);
+  const steerDir    = s.steerDir || 'center';
+  const rollAbs     = Math.abs(Number(s.impactRoll ?? 0));
+  const rollDir     = Number(s.impactRoll ?? 0) >= 0 ? 'clockwise' : 'counter-clockwise';
+  const followCm    = Number(s.followThruCm ?? 0);
+  const followScore = Number(s.followScore ?? 100);
+  const ratioVal    = parseFloat(String(s.rhythmRatio || '2.4').split(':')[0]) || 2.4;
+  const feathers    = Number(s.featherCount ?? 0);
+
+  // Build normalized check objects (severity 0 = pass, >0 = fault intensity)
+  const checks = {
+    'elbow-drop': {
+      key: 'elbow-drop',
+      label: 'Shoulder / Elbow Drop',
+      passed: elbowDrop <= 1.8,
+      severity: elbowDrop > 1.8 ? (elbowDrop - 1.8) * 28 : 0,
+      metricText: `${elbowDrop.toFixed(1)}° pitch dip`,
+      headline: `Shoulder / elbow dropped ${elbowDrop.toFixed(1)}°`,
+      tip: 'Keep your back shoulder and elbow pinned through contact — let only the forearm pendulum.',
+      voicePrompt: `You dropped your shoulder or elbow ${elbowDrop.toFixed(1)} degrees. Keep your elbow pinned through the ball.`,
+      passPrompt: `Level delivery, ${elbowDrop.toFixed(1)} degrees.`,
+    },
+    'stay-down': {
+      key: 'stay-down',
+      label: 'Stay-Down',
+      passed: stayDownMs >= 800,
+      severity: stayDownMs < 800 ? ((800 - stayDownMs) / 800) * 85 : 0,
+      metricText: `${stayDownMs} ms hold`,
+      headline: `Jumped up early (${stayDownMs} ms)`,
+      tip: 'Freeze your head and cue tip after contact until the object ball reaches the pocket.',
+      voicePrompt: `Popped up at ${stayDownMs} milliseconds. Stay down until the ball drops.`,
+      passPrompt: `Solid stay-down, ${(stayDownMs / 1000).toFixed(1)} seconds.`,
+    },
+    'pause': {
+      key: 'pause',
+      label: 'Backswing Pause',
+      passed: pauseMs >= 180,
+      severity: pauseMs < 180 ? ((180 - pauseMs) / 180) * 80 : 0,
+      metricText: `${pauseMs} ms pause`,
+      headline: `Rushed transition (${pauseMs} ms pause)`,
+      tip: 'Come to a distinct, calm stop at the back of your backswing before accelerating forward.',
+      voicePrompt: `Rushed the transition, ${pauseMs} millisecond pause. Pause a beat at the back.`,
+      passPrompt: `Calm pause, ${pauseMs} milliseconds.`,
+    },
+    'straightness': {
+      key: 'straightness',
+      label: 'Straight Delivery',
+      passed: straight >= 84,
+      severity: straight < 84 ? (84 - straight) * 2.4 : 0,
+      metricText: `${straight}% straight`,
+      headline: steerDir === 'center' ? `Lateral wobble (${straight}%)` : `Steered ${steerDir} through impact (${straight}%)`,
+      tip: steerDir === 'center'
+        ? 'Relax your grip hand and align your forearm directly under the cue line.'
+        : `Your cue drifted ${steerDir} on delivery — loosen the grip and check your elbow alignment.`,
+      voicePrompt: steerDir === 'center'
+        ? `Cue wobbled off line, ${straight} percent straight. Relax your grip.`
+        : `Steered ${steerDir} through impact. Loosen your grip hand.`,
+      passPrompt: `Dead straight, ${straight} percent.`,
+    },
+    'quiet-wrist': {
+      key: 'quiet-wrist',
+      label: 'Quiet Wrist',
+      passed: rollAbs <= 2.2,
+      severity: rollAbs > 2.2 ? (rollAbs - 2.2) * 22 : 0,
+      metricText: `${rollAbs.toFixed(1)}° roll`,
+      headline: `Wrist twisted ${rollAbs.toFixed(1)}° ${rollDir}`,
+      tip: 'Cradle the cue lightly in your fingers — avoid squeezing or turning your wrist at contact.',
+      voicePrompt: `Wrist twisted ${rollAbs.toFixed(1)} degrees ${rollDir} at impact. Quiet the grip hand.`,
+      passPrompt: `Quiet wrist, ${rollAbs.toFixed(1)} degrees roll.`,
+    },
+    'follow': {
+      key: 'follow',
+      label: 'Follow-Through',
+      passed: followCm >= 11 && followScore >= 72,
+      severity: (followCm < 11 ? (11 - followCm) * 7 : 0) + (followScore < 72 ? (72 - followScore) * 1.6 : 0),
+      metricText: `${followCm.toFixed(1)} cm · ${followScore}% smooth`,
+      headline: followCm < 11 ? `Short jab (${followCm.toFixed(1)} cm follow-through)` : `Decelerated at impact (${followScore}% smooth)`,
+      tip: 'Accelerate smoothly through the cue ball and finish with your grip hand near your chest.',
+      voicePrompt: followCm < 11
+        ? `Short jab, ${Math.round(followCm)} centimeters. Follow through the cue ball.`
+        : `Decelerated at impact. Accelerate smoothly through the ball.`,
+      passPrompt: `Smooth follow-through, ${Math.round(followCm)} centimeters.`,
+    },
+    'rhythm': {
+      key: 'rhythm',
+      label: 'Stroke Rhythm',
+      passed: ratioVal >= 1.8,
+      severity: ratioVal < 1.8 ? (1.8 - ratioVal) * 45 : 0,
+      metricText: `${s.rhythmRatio || '—'} ratio`,
+      headline: `Backswing too fast (${s.rhythmRatio || '—'})`,
+      tip: 'Draw the cue back slowly and deliberately — aim for a 2-to-1 or 3-to-1 slow-back, smooth-through tempo.',
+      voicePrompt: `Backswing was too fast. Draw back slower than you deliver.`,
+      passPrompt: `Great tempo, ${s.rhythmRatio}.`,
+    },
+    'feathers': {
+      key: 'feathers',
+      label: 'Pre-Shot Decisiveness',
+      passed: feathers <= 6,
+      severity: feathers > 6 ? (feathers - 6) * 18 : 0,
+      metricText: `${feathers} feathers`,
+      headline: `Over-feathering (${feathers} practice strokes)`,
+      tip: 'Aim for 2 to 4 rhythmic warm-up strokes — too many feathers invite tension and second-guessing.',
+      voicePrompt: `${feathers} practice strokes. Trust your line and pull the trigger sooner.`,
+      passPrompt: `Decisive rhythm, ${feathers} feathers.`,
+    },
+  };
+
+  // Single-flaw drill modes
+  if (checks[drill]) {
+    const c = checks[drill];
+    return {
+      drill,
+      drillLabel,
+      passed: c.passed,
+      faultKey: c.passed ? null : c.key,
+      headline: c.passed ? `Clean rep — ${c.label}` : c.headline,
+      tip: c.passed ? PRACTICE_DRILLS[drill].target : c.tip,
+      voicePrompt: c.passed ? c.passPrompt : c.voicePrompt,
+      metricText: c.metricText,
+      allFaults: Object.values(checks).filter(x => !x.passed).map(x => x.key),
+    };
+  }
+
+  // Auto-Coach (and Balanced / Smoothness / Speed fallback): pick worst single fault
+  const faults = Object.values(checks).filter(c => !c.passed).sort((a, b) => b.severity - a.severity);
+  if (faults.length > 0) {
+    const worst = faults[0];
+    return {
+      drill,
+      drillLabel,
+      passed: false,
+      faultKey: worst.key,
+      headline: worst.headline,
+      tip: worst.tip,
+      voicePrompt: worst.voicePrompt,
+      metricText: worst.metricText,
+      allFaults: faults.map(f => f.key),
+    };
+  }
+
+  return {
+    drill,
+    drillLabel,
+    passed: true,
+    faultKey: null,
+    headline: `Clean stroke — Grade ${s.grade} (${s.overall}/100)`,
+    tip: 'All 8 biomechanical checks passed. Repeat that exact feel.',
+    voicePrompt: `Clean stroke. Grade ${s.grade}.`,
+    metricText: `${s.overall}/100`,
+    allFaults: [],
+  };
 }

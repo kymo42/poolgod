@@ -1,6 +1,7 @@
 /* Trainer GUI — ES module, BLE-wired + mock simulation */
 
 import { connectPlayer, disconnectPlayer, clearPlayer, calibratePlayer, players, activePlayerId, setActivePlayer, setPlayerName } from './app.js';
+import { evaluatePracticeCoach, PRACTICE_DRILLS } from './scorer.js';
 import { defaultRelayUrl } from './relay-url.js';
 import { dashboardLatency } from './latency.js';
 
@@ -144,14 +145,45 @@ if (btnAddPlayer) {
   });
 }
 
-// ─── Focus select highlights metric card ───
+// ─── Focus / Practice Drill select ───
 const focusSelect = document.getElementById('focus-select');
-focusSelect.addEventListener('change', () => {
-  const v = focusSelect.value;
-  document.querySelectorAll('.metric-card').forEach(c => {
-    c.classList.toggle('is-focus', c.dataset.metric === v);
+let drillStreak = 0;
+try {
+  const savedFocus = localStorage.getItem('poolgod-focus');
+  if (savedFocus && focusSelect && [...focusSelect.options].some(o => o.value === savedFocus)) {
+    focusSelect.value = savedFocus;
+  }
+} catch (_) {}
+
+function updateCoachIdleBanner() {
+  const drill = focusSelect ? focusSelect.value : 'auto-coach';
+  const meta = PRACTICE_DRILLS[drill] || PRACTICE_DRILLS['auto-coach'];
+  const banner = document.getElementById('coach-banner');
+  const lbl = document.getElementById('coach-drill-lbl');
+  const metric = document.getElementById('coach-metric');
+  const headline = document.getElementById('coach-headline');
+  const tip = document.getElementById('coach-tip');
+  const streakEl = document.getElementById('coach-streak');
+  if (banner) banner.dataset.state = 'idle';
+  if (lbl) lbl.textContent = meta.label;
+  if (metric) metric.textContent = 'Ready';
+  if (headline) headline.textContent = `Working on: ${meta.label}`;
+  if (tip) tip.textContent = `Target: ${meta.target}`;
+  if (streakEl) streakEl.textContent = `Streak: ${drillStreak}`;
+}
+
+if (focusSelect) {
+  focusSelect.addEventListener('change', () => {
+    const v = focusSelect.value;
+    drillStreak = 0;
+    try { localStorage.setItem('poolgod-focus', v); } catch (_) {}
+    document.querySelectorAll('.metric-card').forEach(c => {
+      c.classList.toggle('is-focus', c.dataset.metric === v);
+    });
+    updateCoachIdleBanner();
   });
-});
+  updateCoachIdleBanner();
+}
 
 // ─── Session timer ───
 let sessionStart = Date.now();
@@ -286,6 +318,9 @@ function makeMockShot(n) {
     rhythmRatio,
     featherCount,
     maxLateralDevMm,
+    steerDir: maxLateralDevMm < 1.2 ? 'center' : (Math.random() < 0.5 ? 'left' : 'right'),
+    elbowDropDeg: +rand(0.3, 3.4).toFixed(1),
+    deliveryPitchDelta: +rand(-3.2, 3.2).toFixed(1),
     tipDeflectionX: +(impactRoll * 0.14).toFixed(1),
     tipDeflectionY: +rand(-2.2, 2.2).toFixed(1),
     timestamp: Date.now(),
@@ -307,13 +342,41 @@ let voiceCoachEnabled = localStorage.getItem('poolgod-voice') === 'true';
 let soundFxEnabled    = localStorage.getItem('poolgod-sfx') !== 'false';
 let _audioCtx         = null;
 
-function playShotFeedback(s) {
+function renderCoachBanner(s, isNew = true) {
+  const drill = focusSelect ? focusSelect.value : 'auto-coach';
+  const coach = evaluatePracticeCoach(s, drill);
+  if (!coach) return null;
+
+  if (isNew) {
+    drillStreak = coach.passed ? drillStreak + 1 : 0;
+  }
+
+  const banner   = document.getElementById('coach-banner');
+  const icon     = document.getElementById('coach-icon');
+  const lbl      = document.getElementById('coach-drill-lbl');
+  const metric   = document.getElementById('coach-metric');
+  const headline = document.getElementById('coach-headline');
+  const tip      = document.getElementById('coach-tip');
+  const streakEl = document.getElementById('coach-streak');
+
+  if (banner)   banner.dataset.state = coach.passed ? 'pass' : 'fault';
+  if (icon)     icon.textContent = coach.passed ? 'check_circle' : 'record_voice_over';
+  if (lbl)      lbl.textContent = coach.drillLabel;
+  if (metric)   metric.textContent = coach.metricText;
+  if (headline) headline.textContent = coach.headline;
+  if (tip)      tip.textContent = coach.tip;
+  if (streakEl) streakEl.textContent = `Streak: ${drillStreak}`;
+
+  return coach;
+}
+
+function playShotFeedback(s, coach = null) {
   if (soundFxEnabled && typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) {
     try {
       if (!_audioCtx) _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (_audioCtx.state === 'suspended') _audioCtx.resume();
       const now = _audioCtx.currentTime;
-      const isGood = s.overall >= 80;
+      const isGood = coach ? coach.passed : s.overall >= 80;
       const freqs = isGood ? [523.25, 659.25, 783.99] : s.overall >= 65 ? [440, 554.37] : [330, 293.66];
       freqs.forEach((f, idx) => {
         const osc = _audioCtx.createOscillator();
@@ -334,13 +397,13 @@ function playShotFeedback(s) {
   if (voiceCoachEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
-      const focus = focusSelect ? focusSelect.value : 'balanced';
-      let detail = `Straightness ${s.straightness || 0} percent`;
-      if (focus === 'smoothness') detail = `Smoothness ${s.followScore || 0} percent`;
-      else if (focus === 'follow') detail = `Follow through ${s.followThruCm || 0} centimeters`;
-      else if (focus === 'speed') detail = `Speed ${(s.speedMs || 0).toFixed(1)} meters per second`;
-      const utter = new SpeechSynthesisUtterance(`Grade ${s.grade}. Score ${s.overall}. ${detail}.`);
-      utter.rate = 1.08;
+      const c = coach || evaluatePracticeCoach(s, focusSelect ? focusSelect.value : 'auto-coach');
+      let spoken = c ? c.voicePrompt : `Grade ${s.grade}. Score ${s.overall}.`;
+      if (c && c.passed && drillStreak >= 2) {
+        spoken += ` ${drillStreak} in a row.`;
+      }
+      const utter = new SpeechSynthesisUtterance(spoken);
+      utter.rate = 1.05;
       window.speechSynthesis.speak(utter);
     } catch (_) {}
   }
@@ -490,9 +553,11 @@ function applyShot(s, isNew = true) {
   renderRadarChart(s);
   renderTipStrikeTarget(s);
   updateNavButtons();
+  const coach = renderCoachBanner(s, isNew);
+
   if (isNew) {
     showToast(s.grade);
-    playShotFeedback(s);
+    playShotFeedback(s, coach);
   }
 }
 
@@ -2127,24 +2192,41 @@ if (btnExportHistory) btnExportHistory.addEventListener('click', exportSessionCs
 // ─── Voice Coach, Calibration, Settings Modal & Session Persistence ──────────
 const btnVoice       = document.getElementById('btn-voice');
 const voiceIcon      = document.getElementById('voice-icon');
+const btnCoachVoice  = document.getElementById('btn-coach-voice');
+const coachVoiceIcon = document.getElementById('coach-voice-icon');
+const coachVoiceLbl  = document.getElementById('coach-voice-lbl');
 const chkVoiceCoach  = document.getElementById('chk-voice-coach');
 const chkSoundFx     = document.getElementById('chk-sound-fx');
 
 function syncAudioUi() {
   if (btnVoice) btnVoice.classList.toggle('is-active', voiceCoachEnabled);
   if (voiceIcon) voiceIcon.textContent = voiceCoachEnabled ? 'record_voice_over' : 'voice_over_off';
+  if (btnCoachVoice) btnCoachVoice.classList.toggle('is-active', voiceCoachEnabled);
+  if (coachVoiceIcon) coachVoiceIcon.textContent = voiceCoachEnabled ? 'volume_up' : 'volume_off';
+  if (coachVoiceLbl) coachVoiceLbl.textContent = voiceCoachEnabled ? 'Voice: On' : 'Voice: Off';
   if (chkVoiceCoach) chkVoiceCoach.checked = voiceCoachEnabled;
   if (chkSoundFx) chkSoundFx.checked = soundFxEnabled;
 }
 syncAudioUi();
 
-if (btnVoice) {
-  btnVoice.addEventListener('click', () => {
-    voiceCoachEnabled = !voiceCoachEnabled;
-    localStorage.setItem('poolgod-voice', String(voiceCoachEnabled));
-    syncAudioUi();
-  });
+function toggleVoiceCoach() {
+  voiceCoachEnabled = !voiceCoachEnabled;
+  localStorage.setItem('poolgod-voice', String(voiceCoachEnabled));
+  syncAudioUi();
+  if (voiceCoachEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+      const drill = focusSelect ? focusSelect.value : 'auto-coach';
+      const label = (PRACTICE_DRILLS[drill] || PRACTICE_DRILLS['auto-coach']).label;
+      const u = new SpeechSynthesisUtterance(`Voice coach on. ${label}.`);
+      u.rate = 1.05;
+      window.speechSynthesis.speak(u);
+    } catch (_) {}
+  }
 }
+
+if (btnVoice) btnVoice.addEventListener('click', toggleVoiceCoach);
+if (btnCoachVoice) btnCoachVoice.addEventListener('click', toggleVoiceCoach);
 if (chkVoiceCoach) {
   chkVoiceCoach.addEventListener('change', () => {
     voiceCoachEnabled = chkVoiceCoach.checked;

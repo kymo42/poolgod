@@ -106,13 +106,24 @@
           </div>
           <div class="sb-right">
             <label class="select-wrap">
-              <span class="select-lbl">Focus</span>
+              <span class="select-lbl">Drill</span>
               <select id="focus-select">
-                <option value="balanced">Balanced</option>
-                <option value="straightness">Straightness</option>
-                <option value="smoothness">Smoothness</option>
-                <option value="follow">Follow-through</option>
-                <option value="speed">Speed</option>
+                <optgroup label="Practice Coach Drills">
+                  <option value="auto-coach" selected>Auto-Coach (All 8 Flaws)</option>
+                  <option value="elbow-drop">Shoulder / Elbow Drop</option>
+                  <option value="stay-down">Stay-Down Discipline</option>
+                  <option value="pause">Backswing Pause</option>
+                  <option value="straightness">Straight Delivery (L/R)</option>
+                  <option value="quiet-wrist">Quiet Wrist (Roll)</option>
+                  <option value="follow">Full Follow-Through</option>
+                  <option value="rhythm">Slow-Back Rhythm</option>
+                  <option value="feathers">Decisive Pre-Shot</option>
+                </optgroup>
+                <optgroup label="Classic Modes">
+                  <option value="balanced">Balanced</option>
+                  <option value="smoothness">Smoothness</option>
+                  <option value="speed">Speed Control</option>
+                </optgroup>
               </select>
             </label>
             <button class="btn btn-ghost btn-sm" id="btn-fire">
@@ -145,6 +156,28 @@
             <div class="gm-row"><span class="gm-k">Cue speed</span><span class="gm-v num"><span id="gh-speed">—</span> m/s</span></div>
             <div class="gm-row"><span class="gm-k">Pause</span><span class="gm-v num"><span id="gh-pause">—</span> ms</span></div>
             <div class="gm-row"><span class="gm-k">Cue level</span><span class="gm-v num"><span id="gh-level">—</span></span></div>
+          </div>
+        </div>
+
+        <!-- Practice Coach Banner (Educational Voice & Drill Feedback) -->
+        <div class="coach-banner" id="coach-banner" data-state="idle">
+          <div class="coach-left">
+            <span class="coach-icon material-symbols-outlined" id="coach-icon">school</span>
+            <div class="coach-copy">
+              <div class="coach-head">
+                <span class="coach-kicker" id="coach-drill-lbl">Auto-Coach (All 8 Flaws)</span>
+                <span class="coach-metric mono" id="coach-metric">Ready</span>
+              </div>
+              <div class="coach-headline" id="coach-headline">Pick a drill or shoot — PoolGod will coach your biggest flaw out loud.</div>
+              <div class="coach-tip" id="coach-tip">Tracks shoulder/elbow drop, stay-down, backswing pause, L/R steer, wrist twist, follow-through, rhythm &amp; feathers.</div>
+            </div>
+          </div>
+          <div class="coach-right">
+            <span class="coach-streak mono" id="coach-streak" title="Consecutive clean reps on current drill">Streak: 0</span>
+            <button class="btn btn-outline btn-sm coach-voice-btn" id="btn-coach-voice" type="button" title="Toggle hands-free spoken coaching cues">
+              <span class="material-symbols-outlined" id="coach-voice-icon" style="font-size:16px">volume_off</span>
+              <span id="coach-voice-lbl">Voice: Off</span>
+            </button>
           </div>
         </div>
 

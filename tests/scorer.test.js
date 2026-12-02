@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeShot, gradeFor, gradeClass, consistencyScore } from '../scorer.js';
+import { analyzeShot, evaluatePracticeCoach, gradeFor, gradeClass, consistencyScore } from '../scorer.js';
 import { MadgwickAHRS } from '../madgwick.js';
 import { defaultRelayUrl } from '../relay-url.js';
 
@@ -159,4 +159,38 @@ test('analyzeShot accurately scales durations for 100 Hz (v1.9) hardware-dt buff
 test('defaultRelayUrl fallback', () => {
   const url = defaultRelayUrl();
   assert.equal(url, 'ws://localhost:8182');
+});
+
+test('analyzeShot detects dynamic shoulder/elbow pitch drop during delivery', () => {
+  const samples = createMockSampleBuffer(100, 2.0);
+  for (let i = 25; i < 100; i++) {
+    samples[i].pitch = i <= 50 ? ((i - 25) / 25) * 3.5 : 3.5;
+  }
+  const res = analyzeShot(samples, 0, 'elbow-drop');
+  assert.ok(res, 'Shot with pitch drop should analyze');
+  assert.ok(res.elbowDropDeg >= 2.5, `Expected elbowDropDeg >= 2.5°, got ${res.elbowDropDeg}`);
+
+  const coach = evaluatePracticeCoach(res, 'elbow-drop');
+  assert.equal(coach.passed, false);
+  assert.equal(coach.faultKey, 'elbow-drop');
+  assert.match(coach.voicePrompt, /shoulder or elbow/i);
+});
+
+test('evaluatePracticeCoach catches all 8 major flaws and passes clean strokes', () => {
+  const clean = {
+    grade: 'A', overall: 92, elbowDropDeg: 0.5, stayDownMs: 1100,
+    pauseTimeMs: 320, straightness: 94, steerDir: 'center', impactRoll: 0.6,
+    followThruCm: 18, followScore: 90, rhythmRatio: '2.5:1', featherCount: 3,
+  };
+  assert.equal(evaluatePracticeCoach(clean, 'auto-coach').passed, true);
+
+  assert.equal(evaluatePracticeCoach({ ...clean, elbowDropDeg: 3.1 }, 'auto-coach').faultKey, 'elbow-drop');
+  assert.equal(evaluatePracticeCoach({ ...clean, stayDownMs: 350 }, 'auto-coach').faultKey, 'stay-down');
+  assert.equal(evaluatePracticeCoach({ ...clean, pauseTimeMs: 70 }, 'auto-coach').faultKey, 'pause');
+  assert.equal(evaluatePracticeCoach({ ...clean, straightness: 70, steerDir: 'right' }, 'auto-coach').faultKey, 'straightness');
+  assert.match(evaluatePracticeCoach({ ...clean, straightness: 70, steerDir: 'right' }, 'straightness').voicePrompt, /Steered right/i);
+  assert.equal(evaluatePracticeCoach({ ...clean, impactRoll: -4.5 }, 'auto-coach').faultKey, 'quiet-wrist');
+  assert.equal(evaluatePracticeCoach({ ...clean, followThruCm: 6.5 }, 'auto-coach').faultKey, 'follow');
+  assert.equal(evaluatePracticeCoach({ ...clean, rhythmRatio: '1.1:1' }, 'auto-coach').faultKey, 'rhythm');
+  assert.equal(evaluatePracticeCoach({ ...clean, featherCount: 9 }, 'auto-coach').faultKey, 'feathers');
 });
